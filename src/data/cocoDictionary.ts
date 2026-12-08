@@ -1,9 +1,12 @@
 import type { DictionaryEntry } from '../types/vocab';
 
 /**
- * Complete offline English -> Spanish learner dictionary for all 80 COCO-SSD object classes.
+ * Expanded offline English -> Spanish learner dictionary covering:
+ * - All 80 COCO object detection classes (EfficientDet-Lite2)
+ * - 95+ high-frequency everyday ImageNet objects (EfficientNet-Lite2 1,000-class classifier)
  */
 export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
+  // --- PEOPLE ---
   person: {
     word: 'person',
     spanish: 'persona',
@@ -13,6 +16,8 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'There is a person waiting outside the cafe.',
     category: 'People',
   },
+
+  // --- TRANSPORT ---
   bicycle: {
     word: 'bicycle',
     spanish: 'bicicleta',
@@ -85,6 +90,8 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'We rented a small boat to explore the lake.',
     category: 'Transport',
   },
+
+  // --- OUTDOORS ---
   'traffic light': {
     word: 'traffic light',
     spanish: 'semáforo',
@@ -130,6 +137,8 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'They sat on a wooden bench in the park.',
     category: 'Outdoors',
   },
+
+  // --- ANIMALS ---
   bird: {
     word: 'bird',
     spanish: 'pájaro / ave',
@@ -220,6 +229,8 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'The giraffe reached the highest leaves on the tree.',
     category: 'Animals',
   },
+
+  // --- ACCESSORIES & CLOTHING ---
   backpack: {
     word: 'backpack',
     spanish: 'mochila',
@@ -265,6 +276,116 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'My suitcase was almost too heavy for the flight.',
     category: 'Accessories',
   },
+  sunglasses: {
+    word: 'sunglasses',
+    spanish: 'gafas de sol / lentes de sol',
+    ipa: '/ˈsʌnˌɡlæs.ɪz/',
+    partOfSpeech: 'noun',
+    definition: 'Tinted glasses worn to protect the eyes from bright sunlight.',
+    exampleSentence: 'Don’t forget your sunglasses before driving into the sun.',
+    category: 'Accessories',
+  },
+  eyeglasses: {
+    word: 'eyeglasses',
+    spanish: 'gafas / lentes / anteojos',
+    ipa: '/ˈaɪˌɡlæs.ɪz/',
+    partOfSpeech: 'noun',
+    definition: 'Lenses mounted in a frame worn in front of the eyes to improve vision.',
+    exampleSentence: 'I need my eyeglasses to read small print.',
+    category: 'Accessories',
+  },
+  wristwatch: {
+    word: 'wristwatch',
+    spanish: 'reloj de pulsera',
+    ipa: '/ˈrɪst.wɑːtʃ/',
+    partOfSpeech: 'noun',
+    definition: 'A small timepiece strapped around the wrist.',
+    exampleSentence: 'He glanced at his wristwatch to check the time.',
+    category: 'Accessories',
+  },
+  'digital watch': {
+    word: 'digital watch',
+    spanish: 'reloj digital',
+    ipa: '/ˈdɪdʒ.ɪ.təl wɑːtʃ/',
+    partOfSpeech: 'noun',
+    definition: 'A wristwatch that displays time using electronic numbers.',
+    exampleSentence: 'Her digital watch also tracks her daily steps.',
+    category: 'Accessories',
+  },
+  wallet: {
+    word: 'wallet',
+    spanish: 'billetera / cartera',
+    ipa: '/ˈwɑː.lɪt/',
+    partOfSpeech: 'noun',
+    definition: 'A pocket-sized folding case for holding money and cards.',
+    exampleSentence: 'Make sure you have your wallet before leaving home.',
+    category: 'Accessories',
+  },
+  'running shoe': {
+    word: 'running shoe',
+    spanish: 'zapatilla deportiva / tenis',
+    ipa: '/ˈrʌn.ɪŋ ʃuː/',
+    partOfSpeech: 'noun',
+    definition: 'A lightweight cushioned athletic shoe designed for running or walking.',
+    exampleSentence: 'He bought a new pair of running shoes for the marathon.',
+    category: 'Accessories',
+  },
+  sandal: {
+    word: 'sandal',
+    spanish: 'sandalia',
+    ipa: '/ˈsæn.dəl/',
+    partOfSpeech: 'noun',
+    definition: 'A light open shoe fastened to the foot with straps.',
+    exampleSentence: 'She wore comfortable sandals to the beach.',
+    category: 'Accessories',
+  },
+  hat: {
+    word: 'hat',
+    spanish: 'sombrero / gorro',
+    ipa: '/hæt/',
+    partOfSpeech: 'noun',
+    definition: 'A shaped covering for the head.',
+    exampleSentence: 'Wear a warm hat when it gets windy outside.',
+    category: 'Accessories',
+  },
+  jacket: {
+    word: 'jacket',
+    spanish: 'chaqueta / chamarra',
+    ipa: '/ˈdʒæk.ɪt/',
+    partOfSpeech: 'noun',
+    definition: 'An outer garment covering the upper body and arms.',
+    exampleSentence: 'Grab a light jacket in case it gets chilly tonight.',
+    category: 'Accessories',
+  },
+  jersey: {
+    word: 't-shirt / jersey',
+    spanish: 'camiseta / playera',
+    ipa: '/ˈtiː.ʃɜːrt/',
+    partOfSpeech: 'noun',
+    definition: 'A casual short-sleeved shirt made of soft knitted fabric.',
+    exampleSentence: 'He wore a clean cotton t-shirt on the hike.',
+    category: 'Accessories',
+  },
+  jean: {
+    word: 'jeans',
+    spanish: 'pantalones vaqueros / jeans',
+    ipa: '/dʒiːnz/',
+    partOfSpeech: 'noun',
+    definition: 'Sturdy casual trousers made of denim.',
+    exampleSentence: 'Blue jeans go well with almost any shirt.',
+    category: 'Accessories',
+  },
+  sock: {
+    word: 'sock',
+    spanish: 'calcetín / media',
+    ipa: '/sɑːk/',
+    partOfSpeech: 'noun',
+    definition: 'A soft knitted garment worn on the foot inside a shoe.',
+    exampleSentence: 'I always seem to lose one sock in the laundry.',
+    category: 'Accessories',
+  },
+
+  // --- SPORTS ---
   frisbee: {
     word: 'frisbee',
     spanish: 'disco volador / frisbee',
@@ -299,6 +420,24 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'A round or oval object kicked, thrown, or hit in athletic games.',
     exampleSentence: 'Kick the sports ball across the grass.',
+    category: 'Sports',
+  },
+  'soccer ball': {
+    word: 'soccer ball',
+    spanish: 'balón de fútbol',
+    ipa: '/ˈsɑː.kər bɔːl/',
+    partOfSpeech: 'noun',
+    definition: 'A round inflated ball used in the game of soccer.',
+    exampleSentence: 'They kicked the soccer ball around the park.',
+    category: 'Sports',
+  },
+  basketball: {
+    word: 'basketball',
+    spanish: 'balón de baloncesto',
+    ipa: '/ˈbæs.kət.bɔːl/',
+    partOfSpeech: 'noun',
+    definition: 'A large orange bouncy ball used in basketball.',
+    exampleSentence: 'She dribbled the basketball down the court.',
     category: 'Sports',
   },
   kite: {
@@ -355,6 +494,17 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'I need to replace the grip on my tennis racket.',
     category: 'Sports',
   },
+  dumbbell: {
+    word: 'dumbbell',
+    spanish: 'mancuerna / pesa',
+    ipa: '/ˈdʌm.bel/',
+    partOfSpeech: 'noun',
+    definition: 'A short bar with weights at each end used for strength training.',
+    exampleSentence: 'She lifts light dumbbells for twenty minutes every morning.',
+    category: 'Sports',
+  },
+
+  // --- KITCHEN ---
   bottle: {
     word: 'bottle',
     spanish: 'botella',
@@ -362,6 +512,15 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'A container with a narrow neck used to store liquids.',
     exampleSentence: 'Always bring a reusable water bottle when hiking.',
+    category: 'Kitchen',
+  },
+  'water bottle': {
+    word: 'water bottle',
+    spanish: 'botella de agua',
+    ipa: '/ˈwɔː.tər ˈbɑː.təl/',
+    partOfSpeech: 'noun',
+    definition: 'A portable container for carrying drinking water.',
+    exampleSentence: 'Keep a full water bottle on your desk to stay hydrated.',
     category: 'Kitchen',
   },
   'wine glass': {
@@ -380,6 +539,51 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'A small open container, often with a handle, used for drinking.',
     exampleSentence: 'Would you like a hot cup of coffee or tea?',
+    category: 'Kitchen',
+  },
+  'coffee mug': {
+    word: 'coffee mug',
+    spanish: 'taza de café',
+    ipa: '/ˈkɔː.fi mʌɡ/',
+    partOfSpeech: 'noun',
+    definition: 'A sturdy cylindrical cup with a handle for hot drinks.',
+    exampleSentence: 'My favorite ceramic coffee mug keeps tea warm for a long time.',
+    category: 'Kitchen',
+  },
+  teapot: {
+    word: 'teapot',
+    spanish: 'tetera',
+    ipa: '/ˈtiː.pɑːt/',
+    partOfSpeech: 'noun',
+    definition: 'A pot with a handle, lid, and spout for brewing and pouring tea.',
+    exampleSentence: 'She poured steaming green tea from the ceramic teapot.',
+    category: 'Kitchen',
+  },
+  pitcher: {
+    word: 'pitcher',
+    spanish: 'jarra',
+    ipa: '/ˈpɪtʃ.ər/',
+    partOfSpeech: 'noun',
+    definition: 'A large container with a handle and lip for holding and pouring liquids.',
+    exampleSentence: 'Put a pitcher of cold water on the table for dinner.',
+    category: 'Kitchen',
+  },
+  plate: {
+    word: 'plate',
+    spanish: 'plato',
+    ipa: '/pleɪt/',
+    partOfSpeech: 'noun',
+    definition: 'A flat dish from which food is eaten or served.',
+    exampleSentence: 'Place the warm bread on a clean plate.',
+    category: 'Kitchen',
+  },
+  'frying pan': {
+    word: 'frying pan',
+    spanish: 'sartén',
+    ipa: '/ˈfraɪ.ɪŋ pæn/',
+    partOfSpeech: 'noun',
+    definition: 'A shallow metal pan with a long handle used for frying food.',
+    exampleSentence: 'Heat a little olive oil in the frying pan.',
     category: 'Kitchen',
   },
   fork: {
@@ -418,6 +622,62 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'She prepared a fresh bowl of fruit and yogurt.',
     category: 'Kitchen',
   },
+  microwave: {
+    word: 'microwave',
+    spanish: 'microondas',
+    ipa: '/ˈmaɪ.kroʊ.weɪv/',
+    partOfSpeech: 'noun',
+    definition: 'A kitchen appliance that heats food quickly using electromagnetic waves.',
+    exampleSentence: 'Heat the leftovers in the microwave for two minutes.',
+    category: 'Kitchen',
+  },
+  oven: {
+    word: 'oven',
+    spanish: 'horno',
+    ipa: '/ˈʌv.ən/',
+    partOfSpeech: 'noun',
+    definition: 'An enclosed heated chamber used for baking or roasting food.',
+    exampleSentence: 'Preheat the oven to 350 degrees before baking the bread.',
+    category: 'Kitchen',
+  },
+  toaster: {
+    word: 'toaster',
+    spanish: 'tostadora',
+    ipa: '/ˈtoʊ.stər/',
+    partOfSpeech: 'noun',
+    definition: 'A small electrical appliance for browning slices of bread.',
+    exampleSentence: 'The bread popped out of the toaster golden brown.',
+    category: 'Kitchen',
+  },
+  'espresso maker': {
+    word: 'coffee maker',
+    spanish: 'cafetera',
+    ipa: '/ˈkɔː.fi ˈmeɪ.kər/',
+    partOfSpeech: 'noun',
+    definition: 'A kitchen machine used to brew fresh coffee or espresso.',
+    exampleSentence: 'I turn on the coffee maker first thing every morning.',
+    category: 'Kitchen',
+  },
+  sink: {
+    word: 'sink',
+    spanish: 'fregadero / lavabo',
+    ipa: '/sɪŋk/',
+    partOfSpeech: 'noun',
+    definition: 'A fixed basin with a water faucet and drain for washing dishes or hands.',
+    exampleSentence: 'Rinse the plates before putting them in the sink.',
+    category: 'Kitchen',
+  },
+  refrigerator: {
+    word: 'refrigerator',
+    spanish: 'refrigerador / nevera',
+    ipa: '/rɪˈfrɪdʒ.ə.reɪ.tər/',
+    partOfSpeech: 'noun',
+    definition: 'A kitchen appliance that keeps food and drinks cold and fresh.',
+    exampleSentence: 'Put the milk back in the refrigerator after breakfast.',
+    category: 'Kitchen',
+  },
+
+  // --- FOOD ---
   banana: {
     word: 'banana',
     spanish: 'plátano / banana',
@@ -454,6 +714,33 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Freshly squeezed orange juice is rich in vitamin C.',
     category: 'Food',
   },
+  lemon: {
+    word: 'lemon',
+    spanish: 'limón',
+    ipa: '/ˈlem.ən/',
+    partOfSpeech: 'noun',
+    definition: 'A bright yellow citrus fruit with sour juice.',
+    exampleSentence: 'Squeeze fresh lemon juice over the grilled fish.',
+    category: 'Food',
+  },
+  strawberry: {
+    word: 'strawberry',
+    spanish: 'fresa / frutilla',
+    ipa: '/ˈstrɔː.ber.i/',
+    partOfSpeech: 'noun',
+    definition: 'A sweet red berry with tiny seeds on the surface.',
+    exampleSentence: 'Fresh strawberries taste delicious with yogurt.',
+    category: 'Food',
+  },
+  pineapple: {
+    word: 'pineapple',
+    spanish: 'piña',
+    ipa: '/ˈpaɪn.æp.əl/',
+    partOfSpeech: 'noun',
+    definition: 'A large tropical fruit with spiky skin and sweet yellow flesh.',
+    exampleSentence: 'We blended pineapple and mango into a smoothie.',
+    category: 'Food',
+  },
   broccoli: {
     word: 'broccoli',
     spanish: 'brócoli',
@@ -472,6 +759,33 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Chop two carrots to add sweetness to the stew.',
     category: 'Food',
   },
+  'bell pepper': {
+    word: 'bell pepper',
+    spanish: 'pimiento / chile morrón',
+    ipa: '/bel ˈpep.ər/',
+    partOfSpeech: 'noun',
+    definition: 'A mild, crisp hollow vegetable that grows in green, red, yellow, or orange.',
+    exampleSentence: 'Slice a red bell pepper for the stir-fry.',
+    category: 'Food',
+  },
+  cucumber: {
+    word: 'cucumber',
+    spanish: 'pepino',
+    ipa: '/ˈkjuː.kʌm.bər/',
+    partOfSpeech: 'noun',
+    definition: 'A long green-skinned vegetable with cool watery flesh.',
+    exampleSentence: 'Add thin cucumber slices to the salad.',
+    category: 'Food',
+  },
+  mushroom: {
+    word: 'mushroom',
+    spanish: 'champiñón / hongo',
+    ipa: '/ˈmʌʃ.ruːm/',
+    partOfSpeech: 'noun',
+    definition: 'An edible fungus with a stem and umbrella-shaped cap.',
+    exampleSentence: 'Sautéed mushrooms add rich flavor to pasta.',
+    category: 'Food',
+  },
   'hot dog': {
     word: 'hot dog',
     spanish: 'perro caliente / hot dog',
@@ -479,6 +793,15 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'A cooked sausage served inside a sliced soft roll.',
     exampleSentence: 'We bought a hot dog with mustard at the stadium.',
+    category: 'Food',
+  },
+  cheeseburger: {
+    word: 'hamburger',
+    spanish: 'hamburguesa',
+    ipa: '/ˈhæm.bɜːr.ɡər/',
+    partOfSpeech: 'noun',
+    definition: 'A cooked patty served inside a sliced bread bun with toppings.',
+    exampleSentence: 'He ordered a cheeseburger with lettuce and tomato.',
     category: 'Food',
   },
   pizza: {
@@ -508,6 +831,26 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Everyone sang before cutting the chocolate birthday cake.',
     category: 'Food',
   },
+  'ice cream': {
+    word: 'ice cream',
+    spanish: 'helado',
+    ipa: '/ˈaɪs kriːm/',
+    partOfSpeech: 'noun',
+    definition: 'A sweet frozen dessert made from cream and flavorings.',
+    exampleSentence: 'Vanilla ice cream is refreshing on a hot afternoon.',
+    category: 'Food',
+  },
+  espresso: {
+    word: 'coffee',
+    spanish: 'café',
+    ipa: '/ˈkɔː.fi/',
+    partOfSpeech: 'noun',
+    definition: 'A hot or iced drink brewed from roasted coffee beans.',
+    exampleSentence: 'I love the aroma of freshly brewed coffee.',
+    category: 'Food',
+  },
+
+  // --- HOME & FURNITURE ---
   chair: {
     word: 'chair',
     spanish: 'silla',
@@ -515,6 +858,15 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'A separate seat for one person, typically with a backrest and four legs.',
     exampleSentence: 'Please pull up a chair and join our conversation.',
+    category: 'Home & Furniture',
+  },
+  desk: {
+    word: 'desk',
+    spanish: 'escritorio',
+    ipa: '/desk/',
+    partOfSpeech: 'noun',
+    definition: 'A table with a flat surface designed for writing, studying, or using a computer.',
+    exampleSentence: 'Keep your desk tidy so it is easier to focus.',
     category: 'Home & Furniture',
   },
   couch: {
@@ -544,6 +896,33 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'I try to make my bed right after waking up.',
     category: 'Home & Furniture',
   },
+  pillow: {
+    word: 'pillow',
+    spanish: 'almohada / cojín',
+    ipa: '/ˈpɪl.oʊ/',
+    partOfSpeech: 'noun',
+    definition: 'A soft cushion used to support the head while sleeping or resting.',
+    exampleSentence: 'A supportive pillow makes a huge difference in sleep quality.',
+    category: 'Home & Furniture',
+  },
+  'table lamp': {
+    word: 'table lamp',
+    spanish: 'lámpara de mesa',
+    ipa: '/ˈteɪ.bəl læmp/',
+    partOfSpeech: 'noun',
+    definition: 'A portable electric light placed on a desk or bedside table.',
+    exampleSentence: 'Turn on the table lamp while reading at night.',
+    category: 'Home & Furniture',
+  },
+  candle: {
+    word: 'candle',
+    spanish: 'vela',
+    ipa: '/ˈkæn.dəl/',
+    partOfSpeech: 'noun',
+    definition: 'A cylinder of wax with a central wick that gives light when lit.',
+    exampleSentence: 'She lit a lavender-scented candle in the living room.',
+    category: 'Home & Furniture',
+  },
   'dining table': {
     word: 'dining table',
     spanish: 'mesa de comedor',
@@ -562,6 +941,107 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Excuse me, where is the nearest restroom or toilet?',
     category: 'Home & Furniture',
   },
+  book: {
+    word: 'book',
+    spanish: 'libro',
+    ipa: '/bʊk/',
+    partOfSpeech: 'noun',
+    definition: 'A bound set of printed or written pages bound inside covers.',
+    exampleSentence: 'I am reading an interesting book about space travel.',
+    category: 'Home & Furniture',
+  },
+  notebook: {
+    word: 'notebook',
+    spanish: 'cuaderno / libreta',
+    ipa: '/ˈnoʊt.bʊk/',
+    partOfSpeech: 'noun',
+    definition: 'A pad or book of blank or ruled pages for writing notes.',
+    exampleSentence: 'Write down new English words in your notebook.',
+    category: 'Home & Furniture',
+  },
+  'ballpoint pen': {
+    word: 'ballpoint pen',
+    spanish: 'bolígrafo / pluma / lapicero',
+    ipa: '/ˈbɔːl.pɔɪnt pen/',
+    partOfSpeech: 'noun',
+    definition: 'A writing instrument with a tiny rolling ball at its tip that dispenses ink.',
+    exampleSentence: 'Can I borrow your ballpoint pen to sign this form?',
+    category: 'Home & Furniture',
+  },
+  'fountain pen': {
+    word: 'fountain pen',
+    spanish: 'pluma estilográfica',
+    ipa: '/ˈfaʊn.tən pen/',
+    partOfSpeech: 'noun',
+    definition: 'A pen with a metal nib fed by an internal ink reservoir.',
+    exampleSentence: 'He likes writing journal entries with a fountain pen.',
+    category: 'Home & Furniture',
+  },
+  envelope: {
+    word: 'envelope',
+    spanish: 'sobre',
+    ipa: '/ˈen.və.loʊp/',
+    partOfSpeech: 'noun',
+    definition: 'A flat folded paper cover used to enclose a letter or card.',
+    exampleSentence: 'Write the mailing address clearly on the front of the envelope.',
+    category: 'Home & Furniture',
+  },
+  clock: {
+    word: 'clock',
+    spanish: 'reloj',
+    ipa: '/klɑːk/',
+    partOfSpeech: 'noun',
+    definition: 'An instrument that measures and displays the time of day.',
+    exampleSentence: 'The wall clock chimed softly at noon.',
+    category: 'Home & Furniture',
+  },
+  vase: {
+    word: 'vase',
+    spanish: 'florero / jarrón',
+    ipa: '/veɪs/',
+    partOfSpeech: 'noun',
+    definition: 'A decorative container used to hold cut flowers.',
+    exampleSentence: 'She arranged fresh sunflowers in a glass vase.',
+    category: 'Home & Furniture',
+  },
+  'teddy bear': {
+    word: 'teddy bear',
+    spanish: 'oso de peluche',
+    ipa: '/ˈted.i ber/',
+    partOfSpeech: 'noun',
+    definition: 'A soft stuffed toy bear.',
+    exampleSentence: 'The child hugged her favorite teddy bear at bedtime.',
+    category: 'Home & Furniture',
+  },
+  'bath towel': {
+    word: 'towel',
+    spanish: 'toalla',
+    ipa: '/ˈtaʊ.əl/',
+    partOfSpeech: 'noun',
+    definition: 'A piece of absorbent cloth used for drying the body or dishes.',
+    exampleSentence: 'Hang the wet towel up so it dries quickly.',
+    category: 'Home & Furniture',
+  },
+  'electric fan': {
+    word: 'electric fan',
+    spanish: 'ventilador',
+    ipa: '/ɪˈlek.trɪk fæn/',
+    partOfSpeech: 'noun',
+    definition: 'An electric appliance with spinning blades that circulates air.',
+    exampleSentence: 'Turn on the electric fan to cool down the room.',
+    category: 'Home & Furniture',
+  },
+  'acoustic guitar': {
+    word: 'guitar',
+    spanish: 'guitarra',
+    ipa: '/ɡɪˈtɑːr/',
+    partOfSpeech: 'noun',
+    definition: 'A stringed musical instrument played by strumming or plucking.',
+    exampleSentence: 'She practices playing the acoustic guitar every evening.',
+    category: 'Home & Furniture',
+  },
+
+  // --- ELECTRONICS ---
   tv: {
     word: 'television (TV)',
     spanish: 'televisor / televisión',
@@ -569,6 +1049,15 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     partOfSpeech: 'noun',
     definition: 'An electronic screen for watching broadcasts, shows, and movies.',
     exampleSentence: 'Turn down the TV volume a little bit, please.',
+    category: 'Electronics',
+  },
+  monitor: {
+    word: 'computer monitor',
+    spanish: 'monitor / pantalla',
+    ipa: '/ˈmɑː.nə.tər/',
+    partOfSpeech: 'noun',
+    definition: 'An electronic display screen connected to a computer.',
+    exampleSentence: 'Adjust the monitor height so it sits at eye level.',
     category: 'Electronics',
   },
   laptop: {
@@ -616,78 +1105,62 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Please put your cell phone on silent during the meeting.',
     category: 'Electronics',
   },
-  microwave: {
-    word: 'microwave',
-    spanish: 'microondas',
-    ipa: '/ˈmaɪ.kroʊ.weɪv/',
+  headphones: {
+    word: 'headphones',
+    spanish: 'auriculares / audífonos',
+    ipa: '/ˈhed.foʊnz/',
     partOfSpeech: 'noun',
-    definition: 'A kitchen appliance that heats food quickly using electromagnetic waves.',
-    exampleSentence: 'Heat the leftovers in the microwave for two minutes.',
-    category: 'Kitchen',
+    definition: 'A pair of small speakers worn over or inside the ears to listen to audio.',
+    exampleSentence: 'I use noise-canceling headphones when studying at a cafe.',
+    category: 'Electronics',
   },
-  oven: {
-    word: 'oven',
-    spanish: 'horno',
-    ipa: '/ˈʌv.ən/',
+  loudspeaker: {
+    word: 'speaker',
+    spanish: 'altavoz / bocina / parlante',
+    ipa: '/ˈspiː.kər/',
     partOfSpeech: 'noun',
-    definition: 'An enclosed heated chamber used for baking or roasting food.',
-    exampleSentence: 'Preheat the oven to 350 degrees before baking the bread.',
-    category: 'Kitchen',
+    definition: 'An electronic device that converts audio signals into sound.',
+    exampleSentence: 'Connect your phone to the Bluetooth speaker to play music.',
+    category: 'Electronics',
   },
-  toaster: {
-    word: 'toaster',
-    spanish: 'tostadora',
-    ipa: '/ˈtoʊ.stər/',
+  microphone: {
+    word: 'microphone',
+    spanish: 'micrófono',
+    ipa: '/ˈmaɪ.krə.foʊn/',
     partOfSpeech: 'noun',
-    definition: 'A small electrical appliance for browning slices of bread.',
-    exampleSentence: 'The bread popped out of the toaster golden brown.',
-    category: 'Kitchen',
+    definition: 'A device that captures sound waves for recording or voice calls.',
+    exampleSentence: 'Speak clearly into the microphone during the call.',
+    category: 'Electronics',
   },
-  sink: {
-    word: 'sink',
-    spanish: 'fregadero / lavabo',
-    ipa: '/sɪŋk/',
+  printer: {
+    word: 'printer',
+    spanish: 'impresora',
+    ipa: '/ˈprɪn.tər/',
     partOfSpeech: 'noun',
-    definition: 'A fixed basin with a water faucet and drain for washing dishes or hands.',
-    exampleSentence: 'Rinse the plates before putting them in the sink.',
-    category: 'Kitchen',
+    definition: 'A machine that transfers digital text and images onto paper.',
+    exampleSentence: 'The office printer ran out of paper again.',
+    category: 'Electronics',
   },
-  refrigerator: {
-    word: 'refrigerator',
-    spanish: 'refrigerador / nevera',
-    ipa: '/rɪˈfrɪdʒ.ə.reɪ.tər/',
+  camera: {
+    word: 'camera',
+    spanish: 'cámara fotográfica',
+    ipa: '/ˈkæm.rə/',
     partOfSpeech: 'noun',
-    definition: 'A kitchen appliance that keeps food and drinks cold and fresh.',
-    exampleSentence: 'Put the milk back in the refrigerator after breakfast.',
-    category: 'Kitchen',
+    definition: 'A device for capturing photographs or video recordings.',
+    exampleSentence: 'She packed her digital camera for the mountain trip.',
+    category: 'Electronics',
   },
-  book: {
-    word: 'book',
-    spanish: 'libro',
-    ipa: '/bʊk/',
+  joystick: {
+    word: 'game controller',
+    spanish: 'control de videojuegos / mando',
+    ipa: '/ɡeɪm kənˈtroʊ.lər/',
     partOfSpeech: 'noun',
-    definition: 'A bound set of printed or written pages bound inside covers.',
-    exampleSentence: 'I am reading an interesting book about space travel.',
-    category: 'Home & Furniture',
+    definition: 'A handheld device used to control video games.',
+    exampleSentence: 'Charge the wireless game controller before tonight.',
+    category: 'Electronics',
   },
-  clock: {
-    word: 'clock',
-    spanish: 'reloj',
-    ipa: '/klɑːk/',
-    partOfSpeech: 'noun',
-    definition: 'An instrument that measures and displays the time of day.',
-    exampleSentence: 'The wall clock chimed softly at noon.',
-    category: 'Home & Furniture',
-  },
-  vase: {
-    word: 'vase',
-    spanish: 'florero / jarrón',
-    ipa: '/veɪs/',
-    partOfSpeech: 'noun',
-    definition: 'A decorative container used to hold cut flowers.',
-    exampleSentence: 'She arranged fresh sunflowers in a glass vase.',
-    category: 'Home & Furniture',
-  },
+
+  // --- PERSONAL CARE & TOOLS ---
   scissors: {
     word: 'scissors',
     spanish: 'tijeras',
@@ -696,15 +1169,6 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     definition: 'A hand tool with two pivoted blades used for cutting paper or cloth.',
     exampleSentence: 'Can you hand me the scissors to open this package?',
     category: 'Personal Care',
-  },
-  'teddy bear': {
-    word: 'teddy bear',
-    spanish: 'oso de peluche',
-    ipa: '/ˈted.i ber/',
-    partOfSpeech: 'noun',
-    definition: 'A soft stuffed toy bear.',
-    exampleSentence: 'The child hugged her favorite teddy bear at bedtime.',
-    category: 'Home & Furniture',
   },
   'hair drier': {
     word: 'hair dryer',
@@ -724,6 +1188,180 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
     exampleSentence: 'Dentists recommend replacing your toothbrush every three months.',
     category: 'Personal Care',
   },
+  perfume: {
+    word: 'perfume',
+    spanish: 'perfume / colonia',
+    ipa: '/ˈpɜːr.fjuːm/',
+    partOfSpeech: 'noun',
+    definition: 'A fragrant liquid applied to the skin or clothes for a pleasant scent.',
+    exampleSentence: 'That glass bottle of perfume smells like fresh citrus.',
+    category: 'Personal Care',
+  },
+  'soap dispenser': {
+    word: 'soap dispenser',
+    spanish: 'dispensador de jabón',
+    ipa: '/soʊp dɪˈspen.sər/',
+    partOfSpeech: 'noun',
+    definition: 'A pump bottle that holds and dispenses liquid hand soap.',
+    exampleSentence: 'Refill the soap dispenser next to the bathroom sink.',
+    category: 'Personal Care',
+  },
+  hammer: {
+    word: 'hammer',
+    spanish: 'martillo',
+    ipa: '/ˈhæm.ər/',
+    partOfSpeech: 'noun',
+    definition: 'A hand tool with a heavy head used for driving nails.',
+    exampleSentence: 'Use a hammer to hang the picture frame securely.',
+    category: 'Personal Care',
+  },
+  screwdriver: {
+    word: 'screwdriver',
+    spanish: 'destornillador / desarmador',
+    ipa: '/ˈskruːˌdraɪ.vər/',
+    partOfSpeech: 'noun',
+    definition: 'A tool with a shaped tip used for turning screws.',
+    exampleSentence: 'Tighten the loose cabinet handle with a screwdriver.',
+    category: 'Personal Care',
+  },
+};
+
+/**
+ * Aliases that map verbose ImageNet class labels to clean dictionary keys.
+ */
+const LABEL_ALIASES: Record<string, string> = {
+  'cellular telephone': 'cell phone',
+  'mobile phone': 'cell phone',
+  'iPod': 'cell phone',
+  'computer keyboard': 'keyboard',
+  'typewriter keyboard': 'keyboard',
+  'space bar': 'keyboard',
+  'laptop computer': 'laptop',
+  'notebook computer': 'laptop',
+  'desktop computer': 'monitor',
+  'screen': 'monitor',
+  'CRT screen': 'monitor',
+  'television': 'tv',
+  'television system': 'tv',
+  'digital clock': 'clock',
+  'analog clock': 'clock',
+  'wall clock': 'clock',
+  'sunglass': 'sunglasses',
+  'dark glasses': 'sunglasses',
+  'shades': 'sunglasses',
+  'loupe': 'eyeglasses',
+  'spectacles': 'eyeglasses',
+  'ballpoint': 'ballpoint pen',
+  'ballpen': 'ballpoint pen',
+  'biro': 'ballpoint pen',
+  'pop bottle': 'bottle',
+  'soda bottle': 'bottle',
+  'beer bottle': 'bottle',
+  'wine bottle': 'bottle',
+  'pill bottle': 'bottle',
+  'water jug': 'pitcher',
+  'mug': 'coffee mug',
+  'cup': 'cup',
+  'coffeepot': 'espresso maker',
+  'mixing bowl': 'bowl',
+  'soup bowl': 'bowl',
+  'wooden spoon': 'spoon',
+  'cleaver': 'knife',
+  'reflex camera': 'camera',
+  'Polaroid camera': 'camera',
+  'digital camera': 'camera',
+  'electric guitar': 'acoustic guitar',
+  'headset': 'headphones',
+  'earphone': 'headphones',
+  'speaker': 'loudspeaker',
+  'mike': 'microphone',
+  'folding chair': 'chair',
+  'rocking chair': 'chair',
+  'barber chair': 'chair',
+  'studio couch': 'couch',
+  'daybed': 'couch',
+  'sofa': 'couch',
+  'four-poster': 'bed',
+  'quilt': 'bed',
+  'book jacket': 'book',
+  'hardback': 'book',
+  'comic book': 'book',
+  'binder': 'notebook',
+  'ring-binder': 'notebook',
+  'purse': 'handbag',
+  'mailbag': 'handbag',
+  'billfold': 'wallet',
+  'notecase': 'wallet',
+  'pocketbook': 'wallet',
+  'loafer': 'running shoe',
+  'sneaker': 'running shoe',
+  'cowboy hat': 'hat',
+  'sombrero': 'hat',
+  'bonnet': 'hat',
+  'trench coat': 'jacket',
+  'cardigan': 'jacket',
+  'sweatshirt': 'jacket',
+  't-shirt': 'jersey',
+  'tee shirt': 'jersey',
+  'blue jean': 'jean',
+  'denim': 'jean',
+  'tabby': 'cat',
+  'tabby cat': 'cat',
+  'tiger cat': 'cat',
+  'persian cat': 'cat',
+  'siamese cat': 'cat',
+  'egyptian cat': 'cat',
+  'golden retriever': 'dog',
+  'labrador retriever': 'dog',
+  'beagle': 'dog',
+  'pug': 'dog',
+  'poodle': 'dog',
+  'chihuahua': 'dog',
+  'german shepherd': 'dog',
+  'granny smith': 'apple',
+  'bell pepper': 'bell pepper',
+  'head cabbage': 'broccoli',
+  'cauliflower': 'broccoli',
+  'bagel': 'donut',
+  'pretzel': 'donut',
+  'cupcake': 'cake',
+  'trifle': 'cake',
+  'hotdog': 'hot dog',
+  'red hot': 'hot dog',
+  'sports car': 'car',
+  'convertible': 'car',
+  'minivan': 'car',
+  'cab': 'car',
+  'taxi': 'car',
+  'pickup': 'truck',
+  'pickup truck': 'truck',
+  'mountain bike': 'bicycle',
+  'bicycle-built-for-two': 'bicycle',
+  'moped': 'motorcycle',
+  'motor scooter': 'motorcycle',
+  'airliner': 'airplane',
+  'warplane': 'airplane',
+  'school bus': 'bus',
+  'trolleybus': 'bus',
+  'minibus': 'bus',
+  'bullet train': 'train',
+  'passenger car': 'train',
+  'speedboat': 'boat',
+  'canoe': 'boat',
+  'gondola': 'boat',
+  'hand blower': 'hair drier',
+  'blow dryer': 'hair drier',
+  'hair dryer': 'hair drier',
+  'flowerpot': 'potted plant',
+  'pot': 'potted plant',
+  'park bench': 'bench',
+  'tennis ball': 'sports ball',
+  'volleyball': 'sports ball',
+  'baseball': 'sports ball',
+  'ping-pong ball': 'sports ball',
+  'golf ball': 'sports ball',
+  'racket': 'tennis racket',
+  'racquet': 'tennis racket',
 };
 
 export const CATEGORIES = [
@@ -742,18 +1380,66 @@ export const CATEGORIES = [
   'Custom',
 ] as const;
 
+/**
+ * Turns verbose ImageNet/MediaPipe labels (e.g., "ballpoint, ballpoint pen, ballpen")
+ * into a clean, natural English label.
+ */
+export function cleanModelLabel(rawLabel: string): string {
+  const parts = rawLabel
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (COCO_DICTIONARY[lower]) {
+      return COCO_DICTIONARY[lower].word;
+    }
+    if (LABEL_ALIASES[lower]) {
+      const mappedKey = LABEL_ALIASES[lower];
+      return COCO_DICTIONARY[mappedKey]?.word ?? mappedKey;
+    }
+  }
+
+  return (parts[0] ?? rawLabel).trim().replace(/_/g, ' ');
+}
+
 export function lookupDictionaryEntry(rawLabel: string): DictionaryEntry {
-  const key = rawLabel.trim().toLowerCase();
-  const found = COCO_DICTIONARY[key];
-  if (found) return found;
+  const parts = rawLabel
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const part of parts) {
+    if (COCO_DICTIONARY[part]) {
+      return COCO_DICTIONARY[part];
+    }
+    const aliasKey = LABEL_ALIASES[part];
+    if (aliasKey && COCO_DICTIONARY[aliasKey]) {
+      return COCO_DICTIONARY[aliasKey];
+    }
+  }
+
+  const clean = cleanModelLabel(rawLabel);
+  const cleanLower = clean.toLowerCase();
+  if (COCO_DICTIONARY[cleanLower]) {
+    return COCO_DICTIONARY[cleanLower];
+  }
+
+  // Fallback partial match on word boundaries (e.g., "red wine bottle" -> "bottle")
+  for (const [alias, target] of Object.entries(LABEL_ALIASES)) {
+    if (cleanLower.includes(alias) && COCO_DICTIONARY[target]) {
+      return COCO_DICTIONARY[target];
+    }
+  }
 
   return {
-    word: rawLabel.trim(),
+    word: clean,
     spanish: '',
     ipa: '',
     partOfSpeech: 'noun',
-    definition: `A ${rawLabel.trim()} spotted in your environment.`,
-    exampleSentence: `I see a ${rawLabel.trim()} right in front of me.`,
+    definition: clean ? `A ${clean} spotted in your environment.` : '',
+    exampleSentence: clean ? `I spotted a ${clean} right in front of me.` : '',
     category: 'Custom',
   };
 }

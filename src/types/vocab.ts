@@ -6,6 +6,12 @@ export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
 
 export type AppTab = 'scan' | 'words' | 'practice';
 
+export interface LabelSuggestion {
+  label: string;
+  score: number;
+  source: 'detector' | 'classifier';
+}
+
 export interface VocabularyItem {
   id: string;
   word: string;

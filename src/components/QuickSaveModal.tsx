@@ -6,7 +6,7 @@ import {
   findDuplicateWord,
   updateVocabularyItem,
 } from '../db/database';
-import type { DetectionSource, VocabularyItem } from '../types/vocab';
+import type { DetectionSource, LabelSuggestion, VocabularyItem } from '../types/vocab';
 import { speakEnglish } from '../utils/speech';
 
 export interface QuickSaveDraft {
@@ -14,6 +14,7 @@ export interface QuickSaveDraft {
   confidence: number | null;
   imageDataUrl: string | null;
   source: DetectionSource;
+  suggestions?: LabelSuggestion[];
 }
 
 interface QuickSaveModalProps {
@@ -30,12 +31,12 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
   const [definition, setDefinition] = useState('');
   const [exampleSentence, setExampleSentence] = useState('');
   const [category, setCategory] = useState('Custom');
+  const [selectedConfidence, setSelectedConfidence] = useState<number | null>(null);
   const [duplicate, setDuplicate] = useState<VocabularyItem | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!draft) return;
-    const entry = lookupDictionaryEntry(draft.label);
+  const applyLabel = (label: string, confidence: number | null) => {
+    const entry = lookupDictionaryEntry(label);
     setWord(entry.word);
     setSpanish(entry.spanish);
     setPhoneticIpa(entry.ipa);
@@ -43,6 +44,12 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
     setDefinition(entry.definition);
     setExampleSentence(entry.exampleSentence);
     setCategory(entry.category);
+    setSelectedConfidence(confidence);
+  };
+
+  useEffect(() => {
+    if (!draft) return;
+    applyLabel(draft.label, draft.confidence);
   }, [draft]);
 
   useEffect(() => {
@@ -75,7 +82,7 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
         exampleSentence,
         category,
         imageDataUrl: draft.imageDataUrl,
-        detectionConfidence: draft.confidence,
+        detectionConfidence: selectedConfidence,
         detectionSource: draft.source,
       });
       onSaved(saved, 'added');
@@ -121,6 +128,8 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
       setSaving(false);
     }
   };
+
+  const suggestions = draft.suggestions ?? [];
 
   return (
     <div
@@ -181,9 +190,9 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
                 <p className="text-sm text-slate-400 mt-0.5">{phoneticIpa}</p>
               )}
               <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                {draft.confidence !== null && (
+                {selectedConfidence !== null && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {Math.round(draft.confidence * 100)}% confidence
+                    {Math.round(selectedConfidence * 100)}% confidence
                   </span>
                 )}
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
@@ -192,6 +201,36 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
               </div>
             </div>
           </div>
+
+          {/* Alternative AI Suggestions (1,000-class refinement) */}
+          {suggestions.length > 1 && (
+            <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Closest Matches — Tap if another label fits better:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map((sug) => {
+                  const dict = lookupDictionaryEntry(sug.label);
+                  const isActive = dict.word.toLowerCase() === word.trim().toLowerCase();
+                  return (
+                    <button
+                      key={`${sug.source}-${sug.label}`}
+                      type="button"
+                      onClick={() => applyLabel(sug.label, sug.score)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                        isActive
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-indigo-400 hover:text-white'
+                      }`}
+                    >
+                      <span>{dict.word}</span>
+                      <span className="opacity-70">{Math.round(sug.score * 100)}%</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Duplicate Alert */}
           {duplicate && (
