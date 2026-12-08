@@ -36,8 +36,37 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+          globIgnores: ['models/*.onnx'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /\/models\/.*\.onnx$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'yolo-oiv7-onnx-model',
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'onnxruntime-web-wasm',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\/.*/i,
               handler: 'CacheFirst',

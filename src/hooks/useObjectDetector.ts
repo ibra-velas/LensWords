@@ -6,7 +6,14 @@ import {
 } from '@mediapipe/tasks-vision';
 import type { DetectedObject, LabelSuggestion } from '../types/vocab';
 import { cleanModelLabel } from '../data/cocoDictionary';
+import {
+  detectWithYoloOiv7,
+  isYoloOiv7Loaded,
+  loadYoloOiv7Session,
+  resetYoloOiv7Session,
+} from '../engines/yoloOiv7';
 
+export type DetectorEngine = 'yolo-oiv7' | 'mediapipe';
 type DetectorStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 const WASM_BASE_URL =
@@ -33,9 +40,7 @@ function getVisionFileset(): Promise<VisionFileset> {
   return sharedVisionPromise;
 }
 
-async function createDetectorWithFallback(vision: VisionFileset): Promise<ObjectDetector> {
-  // Use CPU (XNNPACK WASM SIMD) to avoid WebGL/D3D11 compositor conflicts that can cause
-  // green <video> frames on Windows Chromium / embedded webviews.
+async function createMediaPipeDetector(vision: VisionFileset): Promise<ObjectDetector> {
   return await ObjectDetector.createFromOptions(vision, {
     runningMode: 'IMAGE',
     maxResults: 10,
@@ -47,7 +52,7 @@ async function createDetectorWithFallback(vision: VisionFileset): Promise<Object
   });
 }
 
-async function createClassifierWithFallback(vision: VisionFileset): Promise<ImageClassifier> {
+async function createMediaPipeClassifier(vision: VisionFileset): Promise<ImageClassifier> {
   return await ImageClassifier.createFromOptions(vision, {
     runningMode: 'IMAGE',
     maxResults: 5,
@@ -59,12 +64,12 @@ async function createClassifierWithFallback(vision: VisionFileset): Promise<Imag
   });
 }
 
-async function loadSharedDetector(): Promise<ObjectDetector> {
+async function loadSharedMediaPipeDetector(): Promise<ObjectDetector> {
   if (sharedDetectorInstance) return sharedDetectorInstance;
   if (!sharedDetectorPromise) {
     sharedDetectorPromise = (async () => {
       const vision = await getVisionFileset();
-      const detector = await createDetectorWithFallback(vision);
+      const detector = await createMediaPipeDetector(vision);
       sharedDetectorInstance = detector;
       return detector;
     })();
@@ -77,7 +82,7 @@ async function loadSharedClassifier(): Promise<ImageClassifier> {
   if (!sharedClassifierPromise) {
     sharedClassifierPromise = (async () => {
       const vision = await getVisionFileset();
-      const classifier = await createClassifierWithFallback(vision);
+      const classifier = await createMediaPipeClassifier(vision);
       sharedClassifierInstance = classifier;
       return classifier;
     })();
@@ -85,10 +90,6 @@ async function loadSharedClassifier(): Promise<ImageClassifier> {
   return sharedClassifierPromise;
 }
 
-/**
- * Converts a live video frame into a crisp offscreen canvas so MediaPipe IMAGE mode
- * runs uniformly across live video, frozen frames, and uploaded photos.
- */
 function prepareInputCanvas(
   source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 ): { input: HTMLImageElement | HTMLCanvasElement; scaleX: number; scaleY: number } | null {
@@ -123,10 +124,14 @@ function prepareInputCanvas(
   return { input: source, scaleX: 1, scaleY: 1 };
 }
 
-export function useObjectDetector() {
-  const [status, setStatus] = useState<DetectorStatus>(
-    sharedDetectorInstance ? 'ready' : 'loading'
-  );
+export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
+  const [engine, setEngine] = useState<DetectorEngine>(initialEngine);
+  const [status, setStatus] = useState<DetectorStatus>(() => {
+    if (initialEngine === 'yolo-oiv7') {
+      return isYoloOiv7Loaded() ? 'ready' : 'loading';
+    }
+    return sharedDetectorInstance ? 'ready' : 'loading';
+  });
   const [classifierReady, setClassifierReady] = useState<boolean>(
     Boolean(sharedClassifierInstance)
   );
@@ -136,31 +141,33 @@ export function useObjectDetector() {
     let active = true;
 
     const init = async () => {
+      setError(null);
       try {
-        if (!sharedDetectorInstance) {
-          setStatus('loading');
+        if (engine === 'yolo-oiv7') {
+          if (!isYoloOiv7Loaded()) setStatus('loading');
+          await loadYoloOiv7Session();
+          if (!active) return;
+          setStatus('ready');
+        } else {
+          if (!sharedDetectorInstance) setStatus('loading');
+          await loadSharedMediaPipeDetector();
+          if (!active) return;
+          setStatus('ready');
         }
-        await loadSharedDetector();
-        if (!active) return;
-        setStatus('ready');
-        setError(null);
-
-        // Preload the 1,000-class ImageClassifier quietly in the background
-        loadSharedClassifier()
-          .then(() => {
-            if (active) setClassifierReady(true);
-          })
-          .catch((err) => {
-            console.warn('Optional 1,000-class classifier failed to preload:', err);
-          });
       } catch (err) {
-        console.error('Failed to load MediaPipe EfficientDet-Lite2:', err);
-        sharedDetectorPromise = null;
-        sharedVisionPromise = null;
+        console.error(`Failed to load ${engine} detector:`, err);
+        if (engine === 'yolo-oiv7') {
+          resetYoloOiv7Session();
+        } else {
+          sharedDetectorPromise = null;
+          sharedVisionPromise = null;
+        }
         if (active) {
           setStatus('error');
           setError(
-            'Could not load the on-device MediaPipe AI model. Connect once to cache it for offline use.'
+            engine === 'yolo-oiv7'
+              ? 'Could not load YOLOv8 Open Images (601 classes). Try retrying or switch to MediaPipe (80 classes).'
+              : 'Could not load MediaPipe EfficientDet-Lite2. Check your connection and try again.'
           );
         }
       }
@@ -170,17 +177,26 @@ export function useObjectDetector() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [engine]);
 
   const detect = useCallback(
     async (
       source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
-      minScore = 0.55
+      minScore = 0.35,
+      hideBroadLabels = true
     ): Promise<DetectedObject[]> => {
+      if (engine === 'yolo-oiv7') {
+        return detectWithYoloOiv7(source, {
+          minScore,
+          hideBroadLabels,
+          maxResults: 12,
+        });
+      }
+
       const prepared = prepareInputCanvas(source);
       if (!prepared) return [];
 
-      const detector = sharedDetectorInstance ?? (await loadSharedDetector());
+      const detector = sharedDetectorInstance ?? (await loadSharedMediaPipeDetector());
       const result = detector.detect(prepared.input);
       const rawDetections = result.detections ?? [];
 
@@ -201,7 +217,7 @@ export function useObjectDetector() {
         if (w < 8 || h < 8) continue;
 
         mapped.push({
-          id: `${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
+          id: `mp-${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
           label: rawName,
           score: topCat.score,
           bbox: [x, y, w, h],
@@ -210,13 +226,9 @@ export function useObjectDetector() {
 
       return mapped.sort((a, b) => b.score - a.score);
     },
-    []
+    [engine]
   );
 
-  /**
-   * Classifies a cropped object thumbnail or center frame using 1,000-class EfficientNet-Lite2
-   * so objects outside the 80 COCO classes (glasses, headphones, mug, watch, pen, etc.) are recognized.
-   */
   const classifyImage = useCallback(
     async (
       source: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement,
@@ -257,27 +269,32 @@ export function useObjectDetector() {
   );
 
   const retry = useCallback(() => {
-    sharedVisionPromise = null;
-    sharedDetectorPromise = null;
-    sharedDetectorInstance = null;
-    sharedClassifierPromise = null;
-    sharedClassifierInstance = null;
     setError(null);
     setStatus('loading');
-    loadSharedDetector()
-      .then(() => {
-        setStatus('ready');
-        loadSharedClassifier()
-          .then(() => setClassifierReady(true))
-          .catch(() => {});
-      })
-      .catch((err) => {
-        console.error(err);
-        sharedDetectorPromise = null;
-        setStatus('error');
-        setError('Still unable to load the model. Check your internet connection and try again.');
-      });
-  }, []);
+    if (engine === 'yolo-oiv7') {
+      resetYoloOiv7Session();
+      loadYoloOiv7Session()
+        .then(() => setStatus('ready'))
+        .catch((err) => {
+          console.error(err);
+          resetYoloOiv7Session();
+          setStatus('error');
+          setError('Still unable to load YOLOv8 Open Images. You can switch to MediaPipe (80).');
+        });
+    } else {
+      sharedVisionPromise = null;
+      sharedDetectorPromise = null;
+      sharedDetectorInstance = null;
+      loadSharedMediaPipeDetector()
+        .then(() => setStatus('ready'))
+        .catch((err) => {
+          console.error(err);
+          sharedDetectorPromise = null;
+          setStatus('error');
+          setError('Still unable to load MediaPipe. Check your connection and try again.');
+        });
+    }
+  }, [engine]);
 
-  return { status, classifierReady, error, detect, classifyImage, retry };
+  return { engine, setEngine, status, classifierReady, error, detect, classifyImage, retry };
 }

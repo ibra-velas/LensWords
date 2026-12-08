@@ -1,4 +1,5 @@
 import type { DictionaryEntry } from '../types/vocab';
+import { OIV7_EXTRA_DICTIONARY } from './oiv7ExtraDict';
 
 /**
  * Expanded offline English -> Spanish learner dictionary covering:
@@ -1232,6 +1233,21 @@ export const COCO_DICTIONARY: Record<string, DictionaryEntry> = {
 const LABEL_ALIASES: Record<string, string> = {
   'cellular telephone': 'cell phone',
   'mobile phone': 'cell phone',
+  'telephone': 'cell phone',
+  'computer monitor': 'monitor',
+  'microwave oven': 'microwave',
+  'mechanical fan': 'electric fan',
+  'sofa bed': 'couch',
+  'office chair': 'chair',
+  'kitchen & dining room table': 'dining table',
+  'sun hat': 'hat',
+  'fedora': 'hat',
+  'baseball cap': 'hat',
+  'high heels': 'shoe',
+  'footwear': 'shoe',
+  'waste container': 'waste container',
+  'trash can': 'waste container',
+  'power plugs and sockets': 'light switch',
   'iPod': 'cell phone',
   'computer keyboard': 'keyboard',
   'typewriter keyboard': 'keyboard',
@@ -1395,9 +1411,16 @@ export function cleanModelLabel(rawLabel: string): string {
     if (COCO_DICTIONARY[lower]) {
       return COCO_DICTIONARY[lower].word;
     }
+    if (OIV7_EXTRA_DICTIONARY[lower]) {
+      return OIV7_EXTRA_DICTIONARY[lower].word;
+    }
     if (LABEL_ALIASES[lower]) {
       const mappedKey = LABEL_ALIASES[lower];
-      return COCO_DICTIONARY[mappedKey]?.word ?? mappedKey;
+      return (
+        COCO_DICTIONARY[mappedKey]?.word ??
+        OIV7_EXTRA_DICTIONARY[mappedKey]?.word ??
+        mappedKey
+      );
     }
   }
 
@@ -1414,9 +1437,13 @@ export function lookupDictionaryEntry(rawLabel: string): DictionaryEntry {
     if (COCO_DICTIONARY[part]) {
       return COCO_DICTIONARY[part];
     }
+    if (OIV7_EXTRA_DICTIONARY[part]) {
+      return OIV7_EXTRA_DICTIONARY[part];
+    }
     const aliasKey = LABEL_ALIASES[part];
-    if (aliasKey && COCO_DICTIONARY[aliasKey]) {
-      return COCO_DICTIONARY[aliasKey];
+    if (aliasKey) {
+      if (COCO_DICTIONARY[aliasKey]) return COCO_DICTIONARY[aliasKey];
+      if (OIV7_EXTRA_DICTIONARY[aliasKey]) return OIV7_EXTRA_DICTIONARY[aliasKey];
     }
   }
 
@@ -1425,21 +1452,25 @@ export function lookupDictionaryEntry(rawLabel: string): DictionaryEntry {
   if (COCO_DICTIONARY[cleanLower]) {
     return COCO_DICTIONARY[cleanLower];
   }
+  if (OIV7_EXTRA_DICTIONARY[cleanLower]) {
+    return OIV7_EXTRA_DICTIONARY[cleanLower];
+  }
 
   // Fallback partial match on word boundaries (e.g., "red wine bottle" -> "bottle")
   for (const [alias, target] of Object.entries(LABEL_ALIASES)) {
-    if (cleanLower.includes(alias) && COCO_DICTIONARY[target]) {
-      return COCO_DICTIONARY[target];
+    if (cleanLower.includes(alias)) {
+      if (COCO_DICTIONARY[target]) return COCO_DICTIONARY[target];
+      if (OIV7_EXTRA_DICTIONARY[target]) return OIV7_EXTRA_DICTIONARY[target];
     }
   }
 
   return {
-    word: clean,
+    word: clean.toLowerCase(),
     spanish: '',
     ipa: '',
     partOfSpeech: 'noun',
-    definition: clean ? `A ${clean} spotted in your environment.` : '',
-    exampleSentence: clean ? `I spotted a ${clean} right in front of me.` : '',
+    definition: clean ? `A ${clean.toLowerCase()} spotted in your environment.` : '',
+    exampleSentence: clean ? `I spotted a ${clean.toLowerCase()} right in front of me.` : '',
     category: 'Custom',
   };
 }

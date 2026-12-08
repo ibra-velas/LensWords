@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { useObjectDetector } from '../hooks/useObjectDetector';
+import { useObjectDetector, type DetectorEngine } from '../hooks/useObjectDetector';
 import type { DetectedObject, LabelSuggestion, VocabularyItem } from '../types/vocab';
 import {
   canvasToThumbnailDataUrl,
@@ -51,13 +51,14 @@ const BOX_COLORS = [
 
 export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const {
+    engine,
+    setEngine,
     status: modelStatus,
-    classifierReady,
     error: modelError,
     detect,
     classifyImage,
     retry,
-  } = useObjectDetector();
+  } = useObjectDetector('yolo-oiv7');
 
   const [inputMode, setInputMode] = useState<InputMode>('camera');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -72,7 +73,8 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const [isFrozen, setIsFrozen] = useState(false);
   const [frozenDataUrl, setFrozenDataUrl] = useState<string | null>(null);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
-  const [minConfidence, setMinConfidence] = useState(0.55);
+  const [minConfidence, setMinConfidence] = useState(0.35);
+  const [hideBroadLabels, setHideBroadLabels] = useState(true);
   const [showControls, setShowControls] = useState(false);
   const [detections, setDetections] = useState<DetectedObject[]>([]);
   const [isScanningPhoto, setIsScanningPhoto] = useState(false);
@@ -356,14 +358,15 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
       detectingRef.current = true;
       try {
         updateMediaLayout();
-        const found = await detect(video, minConfidence);
+        const found = await detect(video, minConfidence, hideBroadLabels);
         if (!cancelled) {
           const prevLabels = prevFrameLabelsRef.current;
           const nextLabels = new Set(found.map((d) => d.label));
 
-          // Keep detections that are high-confidence (>= 0.70) OR confirmed across 2 consecutive frames
+          // Keep detections that are high-confidence OR confirmed across 2 consecutive frames
+          const highThreshold = engine === 'yolo-oiv7' ? 0.52 : 0.7;
           const stabilized = found.filter(
-            (d) => d.score >= 0.7 || prevLabels.has(d.label)
+            (d) => d.score >= highThreshold || prevLabels.has(d.label)
           );
           prevFrameLabelsRef.current = nextLabels;
           setDetections(stabilized);
@@ -373,7 +376,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
       } finally {
         detectingRef.current = false;
       }
-    }, 240);
+    }, engine === 'yolo-oiv7' ? 360 : 240);
 
     return () => {
       cancelled = true;
@@ -385,6 +388,8 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     isFrozen,
     modelStatus,
     minConfidence,
+    hideBroadLabels,
+    engine,
     detect,
     draft,
     updateMediaLayout,
@@ -405,14 +410,14 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     setIsScanningPhoto(true);
     try {
       updateMediaLayout();
-      const found = await detect(source, minConfidence);
+      const found = await detect(source, minConfidence, hideBroadLabels);
       setDetections(found);
     } catch (err) {
       console.error('Still image detection failed:', err);
     } finally {
       setIsScanningPhoto(false);
     }
-  }, [modelStatus, inputMode, isFrozen, detect, minConfidence, updateMediaLayout]);
+  }, [modelStatus, inputMode, isFrozen, detect, minConfidence, hideBroadLabels, updateMediaLayout]);
 
   useEffect(() => {
     if (inputMode === 'upload' && uploadedImageUrl && modelStatus === 'ready') {
@@ -424,7 +429,16 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     if (inputMode === 'camera' && isFrozen && modelStatus === 'ready') {
       runStillDetection();
     }
-  }, [inputMode, uploadedImageUrl, isFrozen, modelStatus, minConfidence, runStillDetection]);
+  }, [
+    inputMode,
+    uploadedImageUrl,
+    isFrozen,
+    modelStatus,
+    minConfidence,
+    hideBroadLabels,
+    engine,
+    runStillDetection,
+  ]);
 
   const handleToggleFreeze = () => {
     if (isFrozen) {
@@ -604,17 +618,33 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           className="hidden"
         />
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            aria-label="Object detection model"
+            value={engine}
+            onChange={(e) => {
+              const next = e.target.value as DetectorEngine;
+              setEngine(next);
+              setDetections([]);
+              prevFrameLabelsRef.current = new Set();
+              setMinConfidence(next === 'yolo-oiv7' ? 0.35 : 0.5);
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="yolo-oiv7">YOLOv8 Open Images (601)</option>
+            <option value="mediapipe">MediaPipe Fast (80)</option>
+          </select>
+
           {modelStatus === 'loading' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-medium">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Loading MediaPipe AI…
+              {engine === 'yolo-oiv7' ? 'Loading YOLOv8 (601)…' : 'Loading MediaPipe…'}
             </span>
           )}
           {modelStatus === 'ready' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              {classifierReady ? 'EfficientDet + 1K AI Ready' : 'EfficientDet-Lite2 Ready'}
+              {engine === 'yolo-oiv7' ? 'YOLOv8-OIV7 Ready' : 'MediaPipe Ready'}
             </span>
           )}
           {modelStatus === 'error' && (
@@ -658,7 +688,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
             <input
               id="confidence-slider"
               type="range"
-              min={0.35}
+              min={0.2}
               max={0.85}
               step={0.05}
               value={minConfidence}
@@ -666,9 +696,18 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
               className="flex-1 accent-indigo-500"
             />
           </div>
-          <p className="text-xs text-slate-400">
-            Raise for stricter boxes; use <strong>Identify Center</strong> for 1,000+ everyday items.
-          </p>
+
+          {engine === 'yolo-oiv7' && (
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hideBroadLabels}
+                onChange={(e) => setHideBroadLabels(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-950 accent-indigo-500"
+              />
+              Hide broad &amp; body-part labels
+            </label>
+          )}
         </div>
       )}
 
@@ -883,7 +922,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
               Detect objects from any photo
             </p>
             <p className="text-xs text-slate-400 mb-4 max-w-sm">
-              Choose a photo from your device to detect objects with EfficientDet-Lite2 + 1,000-class recognition.
+              Choose a photo from your device to detect 600+ everyday objects with YOLOv8 Open Images V7.
             </p>
             <button
               type="button"
