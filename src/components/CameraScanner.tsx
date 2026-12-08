@@ -64,6 +64,9 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [activeCameraLabel, setActiveCameraLabel] = useState<string>('');
+  const [activeResolution, setActiveResolution] = useState<string>('');
+  const [isGreenStream, setIsGreenStream] = useState(false);
+  const [useCanvasRender, setUseCanvasRender] = useState(true);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isFrozen, setIsFrozen] = useState(false);
@@ -80,6 +83,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stillImgRef = useRef<HTMLImageElement | null>(null);
   const frozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -113,9 +117,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
       try {
         const deviceToUse = explicitDeviceId ?? selectedDeviceIdRef.current;
+        // Use standard 640x480 / default camera constraints first to avoid Windows NV12 green-frame bugs
         const preferredConstraints: MediaTrackConstraints = deviceToUse
-          ? { deviceId: { exact: deviceToUse }, width: { ideal: 1280 }, height: { ideal: 720 } }
-          : { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } };
+          ? { deviceId: { exact: deviceToUse }, width: { ideal: 640 }, height: { ideal: 480 } }
+          : { facingMode: { ideal: facingMode }, width: { ideal: 640 }, height: { ideal: 480 } };
 
         let stream: MediaStream;
         try {
@@ -124,11 +129,8 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
             audio: false,
           });
         } catch {
-          // Fallback to default resolution if HD constraints fail on older webcams
           stream = await navigator.mediaDevices.getUserMedia({
-            video: deviceToUse
-              ? { deviceId: { exact: deviceToUse } }
-              : { facingMode: { ideal: facingMode } },
+            video: deviceToUse ? { deviceId: { exact: deviceToUse } } : true,
             audio: false,
           });
         }
@@ -162,6 +164,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         }
 
         setActiveCameraLabel(trackLabel);
+        setIsGreenStream(false);
         if (trackDeviceId) {
           selectedDeviceIdRef.current = trackDeviceId;
           setSelectedDeviceId(trackDeviceId);
@@ -171,6 +174,11 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
+          if (videoRef.current.videoWidth && videoRef.current.videoHeight) {
+            setActiveResolution(
+              `${videoRef.current.videoWidth}×${videoRef.current.videoHeight}`
+            );
+          }
         }
         prevFrameLabelsRef.current = new Set();
         setCameraActive(true);
@@ -203,6 +211,71 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   }, [inputMode, startCamera, stopCamera]);
 
   const isSimulatedCamera = /fake|dummy|mock/i.test(activeCameraLabel);
+
+  // Render live video through a 2D canvas to bypass Chromium hardware-overlay green-screen bugs,
+  // and sample pixels periodically to detect blank YUV (all-green) camera streams.
+  useEffect(() => {
+    if (inputMode !== 'camera' || !cameraActive || isFrozen) return;
+
+    let rafId = 0;
+    let frameCount = 0;
+
+    const renderLoop = () => {
+      const video = videoRef.current;
+      const canvas = previewCanvasRef.current;
+
+      if (video && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        if (canvas && useCanvasRender) {
+          if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            setActiveResolution(`${video.videoWidth}×${video.videoHeight}`);
+          }
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // Check every ~45 frames if the raw pixel stream itself is solid green (blank YUV / fake stream)
+            if (frameCount === 20 || (frameCount > 20 && frameCount % 90 === 0)) {
+              try {
+                const sampleW = Math.min(32, canvas.width);
+                const sampleH = Math.min(24, canvas.height);
+                const stepX = Math.max(1, Math.floor(canvas.width / sampleW));
+                const stepY = Math.max(1, Math.floor(canvas.height / sampleH));
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                let greenPixels = 0;
+                let totalChecked = 0;
+                for (let y = 0; y < canvas.height; y += stepY) {
+                  for (let x = 0; x < canvas.width; x += stepX) {
+                    const idx = (y * canvas.width + x) * 4;
+                    const r = data[idx];
+                    const g = data[idx + 1];
+                    const b = data[idx + 2];
+                    totalChecked++;
+                    if (g > 85 && g > r * 1.6 && g > b * 1.6) {
+                      greenPixels++;
+                    }
+                  }
+                }
+                const ratio = totalChecked > 0 ? greenPixels / totalChecked : 0;
+                setIsGreenStream(ratio > 0.72);
+              } catch {
+                // Ignore readback errors
+              }
+            }
+          }
+        }
+        frameCount++;
+      }
+
+      rafId = window.requestAnimationFrame(renderLoop);
+    };
+
+    rafId = window.requestAnimationFrame(renderLoop);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [inputMode, cameraActive, isFrozen, useCanvasRender]);
 
   const updateMediaLayout = useCallback(() => {
     const container = containerRef.current;
@@ -616,53 +689,96 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         </div>
       )}
 
-      {/* Simulated / Green Fake Camera Notice */}
-      {inputMode === 'camera' && cameraActive && isSimulatedCamera && (
+      {/* Simulated or Blank-Green Camera Diagnostic Banner */}
+      {inputMode === 'camera' && cameraActive && (isSimulatedCamera || isGreenStream) && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm">
           <div className="flex items-start gap-2 max-w-2xl">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
             <span>
-              <strong>Simulated camera detected ({activeCameraLabel}).</strong> Built-in preview
-              browsers feed a green test stream instead of your physical webcam. Open{' '}
+              <strong>
+                Green camera stream detected
+                {activeCameraLabel ? ` (${activeCameraLabel})` : ''}.
+              </strong>{' '}
+              {isSimulatedCamera
+                ? 'This embedded browser uses a simulated green test camera instead of your physical webcam.'
+                : 'Your browser or camera driver is sending an empty green video frame (common inside embedded preview tabs, or when an IR/virtual camera or another app like Zoom/Teams is holding the webcam).'}{' '}
+              Try opening{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-100">
                 http://localhost:5173
               </code>{' '}
-              in Chrome or Edge to use your real camera, or test immediately with{' '}
+              in <strong>Chrome or Edge</strong>, pick another camera below, or use{' '}
               <strong>Photo Upload</strong>.
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setInputMode('upload')}
-            className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition shrink-0"
-          >
-            Switch to Photo Upload
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {cameras.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = cameras.findIndex((c) => c.deviceId === selectedDeviceId);
+                  const nextCam = cameras[(idx + 1) % cameras.length];
+                  if (nextCam) {
+                    selectedDeviceIdRef.current = nextCam.deviceId;
+                    setSelectedDeviceId(nextCam.deviceId);
+                    startCamera(nextCam.deviceId);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700 transition"
+              >
+                Try Next Camera
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setInputMode('upload')}
+              className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition"
+            >
+              Switch to Photo Upload
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Camera Device Selector (when multiple cameras exist) */}
-      {inputMode === 'camera' && cameras.length > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs">
-          <label htmlFor="camera-device-select" className="text-slate-400 font-medium">
-            Camera Device:
-          </label>
-          <select
-            id="camera-device-select"
-            value={selectedDeviceId}
-            onChange={(e) => {
-              selectedDeviceIdRef.current = e.target.value;
-              setSelectedDeviceId(e.target.value);
-              startCamera(e.target.value);
-            }}
-            className="flex-1 max-w-sm rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500"
+      {/* Active Camera Info & Device Selector */}
+      {inputMode === 'camera' && (cameras.length > 1 || activeCameraLabel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-slate-400 font-medium shrink-0">Camera:</span>
+            {cameras.length > 1 ? (
+              <select
+                id="camera-device-select"
+                value={selectedDeviceId}
+                onChange={(e) => {
+                  selectedDeviceIdRef.current = e.target.value;
+                  setSelectedDeviceId(e.target.value);
+                  startCamera(e.target.value);
+                }}
+                className="max-w-xs rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-xs text-white focus:outline-none focus:border-indigo-500"
+              >
+                {cameras.map((cam, idx) => (
+                  <option key={cam.deviceId || idx} value={cam.deviceId}>
+                    {cam.label || `Camera ${idx + 1}`}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-slate-200 truncate">
+                {activeCameraLabel || 'Default Camera'}
+              </span>
+            )}
+            {activeResolution && (
+              <span className="text-slate-500 shrink-0">({activeResolution})</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setUseCanvasRender((v) => !v)}
+            className="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 hover:text-white transition"
+            title="Toggle between 2D Canvas and direct Video rendering"
           >
-            {cameras.map((cam, idx) => (
-              <option key={cam.deviceId || idx} value={cam.deviceId}>
-                {cam.label || `Camera ${idx + 1}`}
-              </option>
-            ))}
-          </select>
+            Renderer: {useCanvasRender ? 'Canvas (Safe)' : 'Direct Video'}
+          </button>
         </div>
       )}
 
@@ -671,17 +787,34 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         ref={containerRef}
         className="relative w-full aspect-[4/3] sm:aspect-[16/10] max-h-[58vh] rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 shadow-xl select-none"
       >
-        {/* Live Video Stream */}
+        {/* Underlying Video Stream */}
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted
-          onLoadedMetadata={updateMediaLayout}
+          onLoadedMetadata={() => {
+            updateMediaLayout();
+            if (videoRef.current?.videoWidth && videoRef.current?.videoHeight) {
+              setActiveResolution(
+                `${videoRef.current.videoWidth}×${videoRef.current.videoHeight}`
+              );
+            }
+          }}
           className={`w-full h-full object-contain bg-black transition-opacity ${
-            inputMode === 'camera' && !isFrozen && cameraActive
+            inputMode === 'camera' && !isFrozen && cameraActive && !useCanvasRender
               ? 'opacity-100'
               : 'opacity-0 pointer-events-none'
+          }`}
+        />
+
+        {/* Safe 2D Canvas Live Mirror (avoids Chromium hardware video overlay green screens) */}
+        <canvas
+          ref={previewCanvasRef}
+          className={`absolute inset-0 w-full h-full object-contain bg-black pointer-events-none transition-opacity ${
+            inputMode === 'camera' && !isFrozen && cameraActive && useCanvasRender
+              ? 'opacity-100'
+              : 'opacity-0'
           }`}
         />
 

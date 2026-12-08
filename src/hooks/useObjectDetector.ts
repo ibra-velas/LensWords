@@ -34,51 +34,29 @@ function getVisionFileset(): Promise<VisionFileset> {
 }
 
 async function createDetectorWithFallback(vision: VisionFileset): Promise<ObjectDetector> {
-  const baseOptions = {
-    modelAssetPath: OBJECT_DETECTOR_MODEL_URL,
-  };
-  const commonOptions = {
-    runningMode: 'IMAGE' as const,
+  // Use CPU (XNNPACK WASM SIMD) to avoid WebGL/D3D11 compositor conflicts that can cause
+  // green <video> frames on Windows Chromium / embedded webviews.
+  return await ObjectDetector.createFromOptions(vision, {
+    runningMode: 'IMAGE',
     maxResults: 10,
     scoreThreshold: 0.25,
-  };
-
-  try {
-    return await ObjectDetector.createFromOptions(vision, {
-      ...commonOptions,
-      baseOptions: { ...baseOptions, delegate: 'GPU' },
-    });
-  } catch (gpuErr) {
-    console.warn('MediaPipe GPU delegate unavailable for ObjectDetector, falling back to CPU:', gpuErr);
-    return await ObjectDetector.createFromOptions(vision, {
-      ...commonOptions,
-      baseOptions: { ...baseOptions, delegate: 'CPU' },
-    });
-  }
+    baseOptions: {
+      modelAssetPath: OBJECT_DETECTOR_MODEL_URL,
+      delegate: 'CPU',
+    },
+  });
 }
 
 async function createClassifierWithFallback(vision: VisionFileset): Promise<ImageClassifier> {
-  const baseOptions = {
-    modelAssetPath: IMAGE_CLASSIFIER_MODEL_URL,
-  };
-  const commonOptions = {
-    runningMode: 'IMAGE' as const,
+  return await ImageClassifier.createFromOptions(vision, {
+    runningMode: 'IMAGE',
     maxResults: 5,
     scoreThreshold: 0.08,
-  };
-
-  try {
-    return await ImageClassifier.createFromOptions(vision, {
-      ...commonOptions,
-      baseOptions: { ...baseOptions, delegate: 'GPU' },
-    });
-  } catch (gpuErr) {
-    console.warn('MediaPipe GPU delegate unavailable for ImageClassifier, falling back to CPU:', gpuErr);
-    return await ImageClassifier.createFromOptions(vision, {
-      ...commonOptions,
-      baseOptions: { ...baseOptions, delegate: 'CPU' },
-    });
-  }
+    baseOptions: {
+      modelAssetPath: IMAGE_CLASSIFIER_MODEL_URL,
+      delegate: 'CPU',
+    },
+  });
 }
 
 async function loadSharedDetector(): Promise<ObjectDetector> {
