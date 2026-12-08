@@ -4,7 +4,12 @@ import {
   ImageClassifier,
   ObjectDetector,
 } from '@mediapipe/tasks-vision';
-import type { DetectedObject, LabelSuggestion } from '../types/vocab';
+import type {
+  DetectedObject,
+  DetectionRunResult,
+  LabelSuggestion,
+  RawMatchHint,
+} from '../types/vocab';
 import { cleanModelLabel } from '../data/cocoDictionary';
 import {
   detectWithYoloOiv7,
@@ -44,7 +49,7 @@ async function createMediaPipeDetector(vision: VisionFileset): Promise<ObjectDet
   return await ObjectDetector.createFromOptions(vision, {
     runningMode: 'IMAGE',
     maxResults: 10,
-    scoreThreshold: 0.25,
+    scoreThreshold: 0.12,
     baseOptions: {
       modelAssetPath: OBJECT_DETECTOR_MODEL_URL,
       delegate: 'CPU',
@@ -184,7 +189,7 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
       source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
       minScore = 0.35,
       hideBroadLabels = true
-    ): Promise<DetectedObject[]> => {
+    ): Promise<DetectionRunResult> => {
       if (engine === 'yolo-oiv7') {
         return detectWithYoloOiv7(source, {
           minScore,
@@ -194,18 +199,20 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
       }
 
       const prepared = prepareInputCanvas(source);
-      if (!prepared) return [];
+      if (!prepared) return { objects: [], topRawHint: null };
 
       const detector = sharedDetectorInstance ?? (await loadSharedMediaPipeDetector());
       const result = detector.detect(prepared.input);
       const rawDetections = result.detections ?? [];
 
       const mapped: DetectedObject[] = [];
+      let bestBelow: RawMatchHint | null = null;
+
       for (let i = 0; i < rawDetections.length; i++) {
         const det = rawDetections[i];
         const topCat = det.categories?.[0];
         const box = det.boundingBox;
-        if (!topCat || !box || topCat.score < minScore) continue;
+        if (!topCat || !box) continue;
 
         const rawName = (topCat.categoryName || topCat.displayName || '').trim();
         if (!rawName) continue;
@@ -216,15 +223,28 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
         const h = box.height * prepared.scaleY;
         if (w < 8 || h < 8) continue;
 
-        mapped.push({
-          id: `mp-${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
-          label: rawName,
-          score: topCat.score,
-          bbox: [x, y, w, h],
-        });
+        if (topCat.score >= minScore) {
+          mapped.push({
+            id: `mp-${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
+            label: rawName,
+            score: topCat.score,
+            bbox: [x, y, w, h],
+          });
+        } else if (!bestBelow || topCat.score > bestBelow.score) {
+          bestBelow = {
+            label: rawName,
+            score: topCat.score,
+            reason: 'below-threshold',
+            bbox: [x, y, w, h],
+          };
+        }
       }
 
-      return mapped.sort((a, b) => b.score - a.score);
+      const objects = mapped.sort((a, b) => b.score - a.score);
+      return {
+        objects,
+        topRawHint: objects.length === 0 ? bestBelow : null,
+      };
     },
     [engine]
   );

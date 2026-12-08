@@ -44,6 +44,18 @@ export interface DetectedObject {
   bbox: [number, number, number, number]; // [x, y, width, height] in source media pixels
 }
 
+export interface RawMatchHint {
+  label: string;
+  score: number;
+  reason: 'below-threshold' | 'filtered-broad' | 'stabilizing';
+  bbox: [number, number, number, number];
+}
+
+export interface DetectionRunResult {
+  objects: DetectedObject[];
+  topRawHint: RawMatchHint | null;
+}
+
 export interface DictionaryEntry {
   word: string;
   spanish: string;

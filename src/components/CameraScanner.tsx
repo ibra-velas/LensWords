@@ -15,7 +15,12 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useObjectDetector, type DetectorEngine } from '../hooks/useObjectDetector';
-import type { DetectedObject, LabelSuggestion, VocabularyItem } from '../types/vocab';
+import type {
+  DetectedObject,
+  LabelSuggestion,
+  RawMatchHint,
+  VocabularyItem,
+} from '../types/vocab';
 import {
   canvasToThumbnailDataUrl,
   cropCenterToCanvas,
@@ -77,6 +82,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const [hideBroadLabels, setHideBroadLabels] = useState(true);
   const [showControls, setShowControls] = useState(false);
   const [detections, setDetections] = useState<DetectedObject[]>([]);
+  const [rawHint, setRawHint] = useState<RawMatchHint | null>(null);
   const [isScanningPhoto, setIsScanningPhoto] = useState(false);
   const [isIdentifying, setIsIdentifying] = useState(false);
   const [draft, setDraft] = useState<QuickSaveDraft | null>(null);
@@ -358,7 +364,11 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
       detectingRef.current = true;
       try {
         updateMediaLayout();
-        const found = await detect(video, minConfidence, hideBroadLabels);
+        const { objects: found, topRawHint } = await detect(
+          video,
+          minConfidence,
+          hideBroadLabels
+        );
         if (!cancelled) {
           const prevLabels = prevFrameLabelsRef.current;
           const nextLabels = new Set(found.map((d) => d.label));
@@ -370,6 +380,19 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           );
           prevFrameLabelsRef.current = nextLabels;
           setDetections(stabilized);
+
+          if (stabilized.length > 0) {
+            setRawHint(null);
+          } else if (found.length > 0) {
+            setRawHint({
+              label: found[0].label,
+              score: found[0].score,
+              reason: 'stabilizing',
+              bbox: found[0].bbox,
+            });
+          } else {
+            setRawHint(topRawHint);
+          }
         }
       } catch (err) {
         console.error('Detection frame error:', err);
@@ -410,8 +433,13 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     setIsScanningPhoto(true);
     try {
       updateMediaLayout();
-      const found = await detect(source, minConfidence, hideBroadLabels);
+      const { objects: found, topRawHint } = await detect(
+        source,
+        minConfidence,
+        hideBroadLabels
+      );
       setDetections(found);
+      setRawHint(found.length === 0 ? topRawHint : null);
     } catch (err) {
       console.error('Still image detection failed:', err);
     } finally {
@@ -626,6 +654,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
               const next = e.target.value as DetectorEngine;
               setEngine(next);
               setDetections([]);
+              setRawHint(null);
               prevFrameLabelsRef.current = new Set();
               setMinConfidence(next === 'yolo-oiv7' ? 0.35 : 0.5);
             }}
@@ -1089,11 +1118,66 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         </div>
 
         {detections.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            {modelStatus !== 'ready'
-              ? 'Loading EfficientDet-Lite2 + 1,000-class recognizer…'
-              : 'Point at objects in good lighting, or place any object inside the dashed center box and tap "Identify Center (1K)".'}
-          </p>
+          <div className="space-y-2.5">
+            {modelStatus === 'ready' && rawHint ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-slate-400">Closest raw match:</span>
+                  <span className="font-semibold text-white">
+                    {lookupDictionaryEntry(rawHint.label).word}
+                  </span>
+                  {lookupDictionaryEntry(rawHint.label).spanish && (
+                    <span className="text-indigo-300">
+                      ({lookupDictionaryEntry(rawHint.label).spanish.split('/')[0].trim()})
+                    </span>
+                  )}
+                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">
+                    {Math.round(rawHint.score * 100)}%
+                  </span>
+                  <span className="text-slate-500">
+                    {rawHint.reason === 'below-threshold'
+                      ? `— below ${Math.round(minConfidence * 100)}% threshold`
+                      : rawHint.reason === 'filtered-broad'
+                        ? '— hidden by broad-label filter'
+                        : '— confirming… hold steady'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {rawHint.reason === 'filtered-broad' && (
+                    <button
+                      type="button"
+                      onClick={() => setHideBroadLabels(false)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium transition"
+                    >
+                      Show broad labels
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectDetection({
+                        id: `raw-${rawHint.label}`,
+                        label: rawHint.label,
+                        score: rawHint.score,
+                        bbox: rawHint.bbox,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white font-semibold transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Use anyway
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-400">
+                {modelStatus !== 'ready'
+                  ? 'Loading YOLOv8 Open Images (601 classes)…'
+                  : 'No objects seen yet. Move back slightly in good lighting, or center an item in the dashed box and tap "Identify Center (1K)".'}
+              </p>
+            )}
+          </div>
         ) : (
           <div className="flex flex-wrap gap-2">
             {detections.map((obj, idx) => {

@@ -1,6 +1,6 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { OIV7_BROAD_LABELS, OIV7_CLASSES } from '../data/oiv7Classes';
-import type { DetectedObject } from '../types/vocab';
+import type { DetectedObject, DetectionRunResult, RawMatchHint } from '../types/vocab';
 
 const MODEL_INPUT_SIZE = 480;
 const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
@@ -120,13 +120,13 @@ export async function detectWithYoloOiv7(
     hideBroadLabels?: boolean;
     maxResults?: number;
   }
-): Promise<DetectedObject[]> {
+): Promise<DetectionRunResult> {
   const minScore = options?.minScore ?? 0.35;
   const hideBroadLabels = options?.hideBroadLabels ?? true;
   const maxResults = options?.maxResults ?? 12;
 
   const { width: srcW, height: srcH } = getSourceSize(source);
-  if (!srcW || !srcH) return [];
+  if (!srcW || !srcH) return { objects: [], topRawHint: null };
 
   const session = await loadYoloOiv7Session();
 
@@ -137,7 +137,7 @@ export async function detectWithYoloOiv7(
     letterboxCanvas.height = MODEL_INPUT_SIZE;
   }
   const ctx = letterboxCanvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return [];
+  if (!ctx) return { objects: [], topRawHint: null };
 
   const scale = Math.min(MODEL_INPUT_SIZE / srcW, MODEL_INPUT_SIZE / srcH);
   const newW = Math.round(srcW * scale);
@@ -183,11 +183,14 @@ export async function detectWithYoloOiv7(
   const [, numChannels, numAnchors] = outputTensor.dims; // [1, 605, 4725]
   const numClasses = numChannels - 4;
 
-  // 3. Decode anchors -> candidate boxes above minScore
+  // 3. Decode anchors -> candidate boxes above minScore + track best raw match hint
   const candidates: RawCandidate[] = [];
+  const rawFloor = 0.08;
+  let bestBelow: RawMatchHint | null = null;
+  let bestFilteredBroad: RawMatchHint | null = null;
 
   for (let a = 0; a < numAnchors; a++) {
-    let bestScore = minScore;
+    let bestScore = rawFloor;
     let bestClass = -1;
 
     for (let c = 0; c < numClasses; c++) {
@@ -201,8 +204,6 @@ export async function detectWithYoloOiv7(
     if (bestClass < 0) continue;
 
     const label = OIV7_CLASSES[bestClass] ?? `object-${bestClass}`;
-    if (hideBroadLabels && OIV7_BROAD_LABELS.has(label)) continue;
-
     const cx = data[a];
     const cy = data[numAnchors + a];
     const w = data[2 * numAnchors + a];
@@ -212,26 +213,62 @@ export async function detectWithYoloOiv7(
     const y1 = Math.max(0, (cy - h / 2 - padY) / scale);
     const x2 = Math.min(srcW, (cx + w / 2 - padX) / scale);
     const y2 = Math.min(srcH, (cy + h / 2 - padY) / scale);
-
     if (x2 - x1 < 8 || y2 - y1 < 8) continue;
 
-    candidates.push({
-      classIndex: bestClass,
-      label,
-      score: bestScore,
-      x1,
-      y1,
-      x2,
-      y2,
-    });
+    const isBroad = hideBroadLabels && OIV7_BROAD_LABELS.has(label);
+
+    if (bestScore >= minScore) {
+      if (isBroad) {
+        if (!bestFilteredBroad || bestScore > bestFilteredBroad.score) {
+          bestFilteredBroad = {
+            label,
+            score: bestScore,
+            reason: 'filtered-broad',
+            bbox: [x1, y1, x2 - x1, y2 - y1],
+          };
+        }
+        continue;
+      }
+
+      candidates.push({
+        classIndex: bestClass,
+        label,
+        score: bestScore,
+        x1,
+        y1,
+        x2,
+        y2,
+      });
+    } else if (!isBroad) {
+      if (!bestBelow || bestScore > bestBelow.score) {
+        bestBelow = {
+          label,
+          score: bestScore,
+          reason: 'below-threshold',
+          bbox: [x1, y1, x2 - x1, y2 - y1],
+        };
+      }
+    }
   }
 
   const finalBoxes = applyNms(candidates, maxResults);
 
-  return finalBoxes.map((box, idx) => ({
+  const objects: DetectedObject[] = finalBoxes.map((box, idx) => ({
     id: `oiv7-${box.classIndex}-${idx}-${Math.round(box.x1)}-${Math.round(box.y1)}`,
     label: box.label,
     score: box.score,
     bbox: [box.x1, box.y1, box.x2 - box.x1, box.y2 - box.y1],
   }));
+
+  let topRawHint: RawMatchHint | null = null;
+  if (objects.length === 0) {
+    // Prefer a specific object just below threshold if reasonably strong, otherwise show filtered broad match
+    if (bestBelow && (!bestFilteredBroad || bestBelow.score >= 0.16)) {
+      topRawHint = bestBelow;
+    } else {
+      topRawHint = bestFilteredBroad ?? bestBelow;
+    }
+  }
+
+  return { objects, topRawHint };
 }
