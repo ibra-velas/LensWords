@@ -3,6 +3,8 @@ import {
   Camera,
   CameraOff,
   Crosshair,
+  Eye,
+  EyeOff,
   Loader2,
   Pause,
   Play,
@@ -19,6 +21,7 @@ import type {
   DetectedObject,
   LabelSuggestion,
   RawMatchHint,
+  SceneContext,
   VocabularyItem,
 } from '../types/vocab';
 import {
@@ -29,6 +32,10 @@ import {
 } from '../utils/imageCrop';
 import { QuickSaveModal, type QuickSaveDraft } from './QuickSaveModal';
 import { lookupDictionaryEntry } from '../data/cocoDictionary';
+import {
+  mergeFrozenStillDetections,
+  MultiFrameDetectionTracker,
+} from '../utils/detectionTracker';
 
 interface CameraScannerProps {
   onWordSaved: (item: VocabularyItem, mode: 'added' | 'updated') => void;
@@ -59,6 +66,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     engine,
     setEngine,
     status: modelStatus,
+    backend: modelBackend,
     error: modelError,
     detect,
     classifyImage,
@@ -70,23 +78,30 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [activeCameraLabel, setActiveCameraLabel] = useState<string>('');
-  const [activeResolution, setActiveResolution] = useState<string>('');
   const [isGreenStream, setIsGreenStream] = useState(false);
-  const [useCanvasRender, setUseCanvasRender] = useState(true);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isFrozen, setIsFrozen] = useState(false);
   const [frozenDataUrl, setFrozenDataUrl] = useState<string | null>(null);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
-  const [minConfidence, setMinConfidence] = useState(0.35);
-  const [hideBroadLabels, setHideBroadLabels] = useState(true);
+  const [boxesOnlyMode, setBoxesOnlyMode] = useState(true);
+  const [sceneContext, setSceneContext] = useState<SceneContext>('all');
   const [showControls, setShowControls] = useState(false);
+  const minConfidence = engine === 'yolo-oiv7' ? 0.2 : 0.45;
+  const hideBroadLabels = true;
+  const useCanvasRender = true;
   const [detections, setDetections] = useState<DetectedObject[]>([]);
   const [rawHint, setRawHint] = useState<RawMatchHint | null>(null);
   const [isScanningPhoto, setIsScanningPhoto] = useState(false);
   const [isIdentifying, setIsIdentifying] = useState(false);
   const [draft, setDraft] = useState<QuickSaveDraft | null>(null);
   const [mediaLayout, setMediaLayout] = useState<MediaLayout | null>(null);
+  const [dragBox, setDragBox] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,8 +112,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const detectingRef = useRef(false);
+  const stillScanIdRef = useRef(0);
   const selectedDeviceIdRef = useRef('');
-  const prevFrameLabelsRef = useRef<Set<string>>(new Set());
+  const trackerRef = useRef<MultiFrameDetectionTracker>(new MultiFrameDetectionTracker());
+  const frozenLiveTracksRef = useRef<DetectedObject[]>([]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -182,13 +199,9 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
-          if (videoRef.current.videoWidth && videoRef.current.videoHeight) {
-            setActiveResolution(
-              `${videoRef.current.videoWidth}×${videoRef.current.videoHeight}`
-            );
-          }
         }
-        prevFrameLabelsRef.current = new Set();
+        trackerRef.current.reset();
+        frozenLiveTracksRef.current = [];
         setCameraActive(true);
         setIsFrozen(false);
         setFrozenDataUrl(null);
@@ -237,7 +250,6 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
-            setActiveResolution(`${video.videoWidth}×${video.videoHeight}`);
           }
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
           if (ctx) {
@@ -342,7 +354,8 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     return () => observer.disconnect();
   }, [updateMediaLayout]);
 
-  // Real-time throttled detection loop with 2-frame consensus smoothing to reduce false positives
+  // Real-time recursive detection loop (yields between frames so the UI never stalls)
+  // paired with multi-frame IoU tracking & OIV7 low-confidence persistence promotion.
   useEffect(() => {
     if (
       inputMode !== 'camera' ||
@@ -355,55 +368,77 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     }
 
     let cancelled = false;
+    let timerId = 0;
 
-    const intervalId = window.setInterval(async () => {
-      if (cancelled || detectingRef.current) return;
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(runTick, delayMs);
+    };
+
+    const runTick = async () => {
+      if (cancelled) return;
+      if (detectingRef.current) {
+        scheduleNext(80);
+        return;
+      }
+
       const video = videoRef.current;
-      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      if (!video || video.readyState < 2 || !video.videoWidth) {
+        scheduleNext(120);
+        return;
+      }
 
       detectingRef.current = true;
+      let nextDelay = engine === 'yolo-oiv7' ? 140 : 120;
+
       try {
         updateMediaLayout();
-        const { objects: found, topRawHint } = await detect(
-          video,
-          minConfidence,
-          hideBroadLabels
-        );
+        const result = await detect(video, minConfidence, hideBroadLabels);
+
         if (!cancelled) {
-          const prevLabels = prevFrameLabelsRef.current;
-          const nextLabels = new Set(found.map((d) => d.label));
+          const candidates = result.trackCandidates ?? result.objects;
+          const isOiv7 = engine === 'yolo-oiv7';
+          const persistentFloor = isOiv7
+            ? Math.max(0.08, Math.min(minConfidence, minConfidence * 0.45))
+            : Math.max(0.22, minConfidence * 0.7);
 
-          // Keep detections that are high-confidence OR confirmed across 2 consecutive frames
-          const highThreshold = engine === 'yolo-oiv7' ? 0.52 : 0.7;
-          const stabilized = found.filter(
-            (d) => d.score >= highThreshold || prevLabels.has(d.label)
-          );
-          prevFrameLabelsRef.current = nextLabels;
-          setDetections(stabilized);
+          const { confirmed, stabilizingHint } = trackerRef.current.update(candidates, {
+            minConfidence,
+            highConfidence: isOiv7 ? 0.45 : 0.65,
+            persistentFloor,
+            persistentHitsRequired: isOiv7 ? 3 : 2,
+            classAgnostic: boxesOnlyMode,
+          });
 
-          if (stabilized.length > 0) {
+          setDetections(confirmed);
+          if (confirmed.length > 0) {
             setRawHint(null);
-          } else if (found.length > 0) {
-            setRawHint({
-              label: found[0].label,
-              score: found[0].score,
-              reason: 'stabilizing',
-              bbox: found[0].bbox,
-            });
           } else {
-            setRawHint(topRawHint);
+            setRawHint(stabilizingHint ?? result.topRawHint);
+          }
+
+          if (result.provider === 'webgpu') {
+            nextDelay = 70;
+          } else if (result.provider === 'wasm') {
+            nextDelay = 160;
+          } else {
+            nextDelay = 120;
           }
         }
       } catch (err) {
         console.error('Detection frame error:', err);
+        nextDelay = 300;
       } finally {
         detectingRef.current = false;
+        scheduleNext(nextDelay);
       }
-    }, engine === 'yolo-oiv7' ? 360 : 240);
+    };
+
+    scheduleNext(40);
 
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      window.clearTimeout(timerId);
     };
   }, [
     inputMode,
@@ -412,6 +447,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     modelStatus,
     minConfidence,
     hideBroadLabels,
+    boxesOnlyMode,
     engine,
     detect,
     draft,
@@ -430,22 +466,33 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
       return;
     }
 
+    const scanId = ++stillScanIdRef.current;
     setIsScanningPhoto(true);
     try {
       updateMediaLayout();
-      const { objects: found, topRawHint } = await detect(
-        source,
-        minConfidence,
-        hideBroadLabels
-      );
-      setDetections(found);
-      setRawHint(found.length === 0 ? topRawHint : null);
+      const result = await detect(source, minConfidence, hideBroadLabels);
+      if (stillScanIdRef.current !== scanId) return;
+
+      const stillFound =
+        inputMode === 'camera' && isFrozen
+          ? mergeFrozenStillDetections(
+              result.objects,
+              result.trackCandidates ?? result.objects,
+              frozenLiveTracksRef.current,
+              boxesOnlyMode
+            )
+          : result.objects;
+
+      setDetections(stillFound);
+      setRawHint(stillFound.length === 0 ? result.topRawHint : null);
     } catch (err) {
       console.error('Still image detection failed:', err);
     } finally {
-      setIsScanningPhoto(false);
+      if (stillScanIdRef.current === scanId) {
+        setIsScanningPhoto(false);
+      }
     }
-  }, [modelStatus, inputMode, isFrozen, detect, minConfidence, hideBroadLabels, updateMediaLayout]);
+  }, [modelStatus, inputMode, isFrozen, detect, minConfidence, hideBroadLabels, boxesOnlyMode, updateMediaLayout]);
 
   useEffect(() => {
     if (inputMode === 'upload' && uploadedImageUrl && modelStatus === 'ready') {
@@ -470,6 +517,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
   const handleToggleFreeze = () => {
     if (isFrozen) {
+      stillScanIdRef.current += 1;
+      setIsScanningPhoto(false);
+      frozenLiveTracksRef.current = [];
+      trackerRef.current.reset();
       setIsFrozen(false);
       setFrozenDataUrl(null);
       frozenCanvasRef.current = null;
@@ -481,6 +532,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     const snapshot = snapshotVideoToCanvas(video);
     if (!snapshot) return;
 
+    frozenLiveTracksRef.current = trackerRef.current.getConfirmedSnapshot();
     frozenCanvasRef.current = snapshot;
     setFrozenDataUrl(snapshot.toDataURL('image/jpeg', 0.92));
     setIsFrozen(true);
@@ -512,8 +564,11 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
   };
 
   /**
-   * When tapping a detected bounding box, crops the object AND runs the 1,000-class
-   * classifier on the crop so the user gets refined Top-4 label suggestions in Quick-Save.
+   * When tapping a detected bounding box, crops the object AND cross-checks it
+   * with MobileCLIP zero-shot classification:
+   * - If MobileCLIP agrees with the box detector -> marks verified & keeps best score.
+   * - If MobileCLIP strongly disagrees -> promotes MobileCLIP's label and keeps the
+   *   original detector label right beside it in Closest Matches.
    */
   const handleSelectDetection = async (obj: DetectedObject) => {
     const source = getActiveMediaSource();
@@ -521,42 +576,128 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     const thumb = croppedCanvas ? canvasToThumbnailDataUrl(croppedCanvas) : null;
 
     const primaryEntry = lookupDictionaryEntry(obj.label);
-    const merged: LabelSuggestion[] = [
-      { label: primaryEntry.word, score: obj.score, source: 'detector' },
-    ];
+    const detectorKey = primaryEntry.word.toLowerCase();
+    const detectorSuggestion: LabelSuggestion = {
+      label: primaryEntry.word,
+      score: obj.score,
+      source: 'detector',
+    };
 
+    let clipSuggestions: LabelSuggestion[] = [];
     if (croppedCanvas && modelStatus === 'ready') {
       setIsIdentifying(true);
       try {
-        const refined = await classifyImage(croppedCanvas, 4);
-        const existingKeys = new Set([primaryEntry.word.toLowerCase()]);
-        for (const sug of refined) {
+        const rawRefined = await classifyImage(croppedCanvas, 4, sceneContext);
+        const seenClip = new Set<string>();
+        for (const sug of rawRefined) {
           const sugWord = lookupDictionaryEntry(sug.label).word;
           const key = sugWord.toLowerCase();
-          if (!existingKeys.has(key) && sug.score >= 0.15) {
-            existingKeys.add(key);
-            merged.push({ ...sug, label: sugWord });
+          if (!seenClip.has(key) && sug.score >= 0.04) {
+            seenClip.add(key);
+            clipSuggestions.push({ ...sug, label: sugWord });
           }
         }
       } catch (err) {
-        console.warn('1,000-class crop refinement skipped:', err);
+        console.warn('MobileCLIP crop cross-check skipped:', err);
       } finally {
         setIsIdentifying(false);
       }
     }
 
-    // If the 1,000-class classifier is very confident (>= 0.60) and detector confidence was low (< 0.65),
-    // promote the classifier's specific match (e.g., "coffee mug" instead of a weak "vase").
-    const topRefined = merged.find((m) => m.source === 'classifier');
-    const chosen =
-      topRefined && topRefined.score >= 0.6 && obj.score < 0.65 ? topRefined : merged[0];
+    if (boxesOnlyMode) {
+      // Boxes-Only mode: identify purely with MobileCLIP-S0 on the tapped crop
+      // (fall back to detector label only if MobileCLIP produced no match)
+      const topClipOnly = clipSuggestions[0];
+      if (topClipOnly) {
+        setDraft({
+          label: topClipOnly.label,
+          confidence: topClipOnly.score,
+          imageDataUrl: thumb,
+          source: inputMode === 'upload' ? 'upload' : 'camera',
+          suggestions: clipSuggestions.slice(0, 4),
+        });
+      } else {
+        setDraft({
+          label: primaryEntry.word,
+          confidence: obj.score,
+          imageDataUrl: thumb,
+          source: inputMode === 'upload' ? 'upload' : 'camera',
+          suggestions: [detectorSuggestion],
+        });
+      }
+      return;
+    }
+
+    const topClip = clipSuggestions[0];
+    const clipMatchForDetector = clipSuggestions.find(
+      (s) => s.label.toLowerCase() === detectorKey
+    );
+
+    let chosen: LabelSuggestion = detectorSuggestion;
+    let crossCheck: QuickSaveDraft['crossCheck'];
+
+    if (topClip) {
+      const agrees =
+        topClip.label.toLowerCase() === detectorKey ||
+        (clipMatchForDetector !== undefined &&
+          topClip.score - clipMatchForDetector.score < 0.12);
+
+      const shouldPromoteClip =
+        !agrees &&
+        ((topClip.score >= 0.3 && topClip.score > obj.score) ||
+          (topClip.score >= 0.4 && !clipMatchForDetector) ||
+          (obj.score < 0.5 && topClip.score >= 0.22));
+
+      if (agrees) {
+        chosen = {
+          label: primaryEntry.word,
+          score: Math.max(obj.score, clipMatchForDetector?.score ?? topClip.score),
+          source: 'detector',
+        };
+        crossCheck = {
+          status: 'verified',
+          detectorLabel: primaryEntry.word,
+          detectorScore: obj.score,
+        };
+      } else if (shouldPromoteClip) {
+        chosen = topClip;
+        crossCheck = {
+          status: 'corrected',
+          detectorLabel: primaryEntry.word,
+          detectorScore: obj.score,
+        };
+      } else {
+        crossCheck = {
+          status: 'alternative',
+          detectorLabel: primaryEntry.word,
+          detectorScore: obj.score,
+        };
+      }
+    }
+
+    // Build deduplicated Closest Matches starting with chosen primary, then detector + CLIP alternatives
+    const ordered: LabelSuggestion[] = [];
+    const seenKeys = new Set<string>();
+    const pushUnique = (sug: LabelSuggestion) => {
+      const key = sug.label.toLowerCase();
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      ordered.push(sug);
+    };
+
+    pushUnique(chosen);
+    pushUnique(detectorSuggestion);
+    for (const sug of clipSuggestions) {
+      pushUnique(sug);
+    }
 
     setDraft({
       label: chosen.label,
       confidence: chosen.score,
       imageDataUrl: thumb,
       source: inputMode === 'upload' ? 'upload' : 'camera',
-      suggestions: merged.slice(0, 4),
+      suggestions: ordered.slice(0, 5),
+      crossCheck,
     });
   };
 
@@ -573,7 +714,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
     setIsIdentifying(true);
     try {
-      const suggestions = await classifyImage(centerCrop.canvas, 4);
+      const suggestions = await classifyImage(centerCrop.canvas, 4, sceneContext);
       const top = suggestions[0];
       setDraft({
         label: top?.label ?? '',
@@ -589,6 +730,91 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     } finally {
       setIsIdentifying(false);
     }
+  };
+
+  /**
+   * Drag-to-Box custom region identification on frozen camera frames or uploaded photos.
+   * Crops the user-drawn rectangle and sends it straight to MobileCLIP-S0.
+   */
+  const handleIdentifyCustomBox = async (bbox: [number, number, number, number]) => {
+    const source = getActiveMediaSource();
+    if (!source || modelStatus !== 'ready' || isIdentifying) return;
+
+    const croppedCanvas = cropObjectToCanvas(source, bbox, 384);
+    if (!croppedCanvas) return;
+    const thumb = canvasToThumbnailDataUrl(croppedCanvas);
+
+    setIsIdentifying(true);
+    try {
+      const suggestions = await classifyImage(croppedCanvas, 4, sceneContext);
+      const top = suggestions[0];
+      setDraft({
+        label: top?.label ?? '',
+        confidence: top?.score ?? null,
+        imageDataUrl: thumb,
+        source: inputMode === 'upload' ? 'upload' : 'camera',
+        suggestions,
+      });
+    } catch (err) {
+      console.error('Custom box identification failed:', err);
+      setToast('Could not classify that region. Try drawing a slightly larger box.');
+      window.setTimeout(() => setToast(null), 3200);
+    } finally {
+      setIsIdentifying(false);
+    }
+  };
+
+  const canDragSelect =
+    modelStatus === 'ready' &&
+    !isIdentifying &&
+    Boolean(mediaLayout) &&
+    ((inputMode === 'camera' && isFrozen) ||
+      (inputMode === 'upload' && Boolean(uploadedImageUrl)));
+
+  const handleDragPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canDragSelect || !mediaLayout || e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragBox({ startX: x, startY: y, currentX: x, currentY: y });
+  };
+
+  const handleDragPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragBox) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    setDragBox((prev) => (prev ? { ...prev, currentX: x, currentY: y } : null));
+  };
+
+  const handleDragPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragBox || !mediaLayout) {
+      setDragBox(null);
+      return;
+    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    const left = Math.min(dragBox.startX, dragBox.currentX);
+    const top = Math.min(dragBox.startY, dragBox.currentY);
+    const width = Math.abs(dragBox.currentX - dragBox.startX);
+    const height = Math.abs(dragBox.currentY - dragBox.startY);
+    setDragBox(null);
+
+    // Require a deliberate drag (>= 18x18 px) so accidental taps don't trigger tiny crops
+    if (width < 18 || height < 18) return;
+
+    const invScaleX = mediaLayout.naturalWidth / mediaLayout.renderWidth;
+    const invScaleY = mediaLayout.naturalHeight / mediaLayout.renderHeight;
+    const bbox: [number, number, number, number] = [
+      left * invScaleX,
+      top * invScaleY,
+      width * invScaleX,
+      height * invScaleY,
+    ];
+    void handleIdentifyCustomBox(bbox);
   };
 
   const handleModalSaved = (item: VocabularyItem, mode: 'added' | 'updated') => {
@@ -647,33 +873,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         />
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            aria-label="Object detection model"
-            value={engine}
-            onChange={(e) => {
-              const next = e.target.value as DetectorEngine;
-              setEngine(next);
-              setDetections([]);
-              setRawHint(null);
-              prevFrameLabelsRef.current = new Set();
-              setMinConfidence(next === 'yolo-oiv7' ? 0.35 : 0.5);
-            }}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
-          >
-            <option value="yolo-oiv7">YOLOv8 Open Images (601)</option>
-            <option value="mediapipe">MediaPipe Fast (80)</option>
-          </select>
-
           {modelStatus === 'loading' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-medium">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {engine === 'yolo-oiv7' ? 'Loading YOLOv8 (601)…' : 'Loading MediaPipe…'}
-            </span>
-          )}
-          {modelStatus === 'ready' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              {engine === 'yolo-oiv7' ? 'YOLOv8-OIV7 Ready' : 'MediaPipe Ready'}
+              {engine === 'yolo-oiv7' ? 'Loading YOLOv8s (601)…' : 'Loading MediaPipe…'}
             </span>
           )}
           {modelStatus === 'error' && (
@@ -689,54 +892,96 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
           <button
             type="button"
+            aria-expanded={showControls}
             onClick={() => setShowControls((v) => !v)}
             className={`p-2 rounded-xl border transition ${
               showControls
                 ? 'bg-slate-800 border-indigo-500 text-indigo-300'
                 : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
             }`}
-            title="Detection sensitivity"
-            aria-label="Toggle detection settings"
+            title="Scanner settings (model, room, labels)"
+            aria-label="Toggle scanner settings"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Confidence Slider Drawer */}
+      {/* Collapsible Scanner Settings Drawer */}
       {showControls && (
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 rounded-xl bg-slate-900 border border-slate-800">
-          <div className="flex items-center gap-3 flex-1 min-w-[220px]">
-            <label
-              htmlFor="confidence-slider"
-              className="text-xs font-medium text-slate-300 whitespace-nowrap"
-            >
-              Min Confidence:{' '}
-              <strong className="text-indigo-400">{Math.round(minConfidence * 100)}%</strong>
-            </label>
-            <input
-              id="confidence-slider"
-              type="range"
-              min={0.2}
-              max={0.85}
-              step={0.05}
-              value={minConfidence}
-              onChange={(e) => setMinConfidence(parseFloat(e.target.value))}
-              className="flex-1 accent-indigo-500"
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800">
+          <select
+            aria-label="Object detection model"
+            value={engine}
+            onChange={(e) => {
+              const next = e.target.value as DetectorEngine;
+              setEngine(next);
+              setDetections([]);
+              setRawHint(null);
+              trackerRef.current.reset();
+              frozenLiveTracksRef.current = [];
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="yolo-oiv7">YOLOv8s Open Images (601 · 640px)</option>
+            <option value="mediapipe">MediaPipe Fast (80)</option>
+          </select>
 
-          {engine === 'yolo-oiv7' && (
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={hideBroadLabels}
-                onChange={(e) => setHideBroadLabels(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-950 accent-indigo-500"
-              />
-              Hide broad &amp; body-part labels
-            </label>
+          {modelStatus === 'ready' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              {engine === 'yolo-oiv7'
+                ? `YOLOv8s-OIV7 (${modelBackend === 'webgpu' ? 'WebGPU' : 'WASM'})`
+                : 'MediaPipe Ready'}
+            </span>
           )}
+
+          <select
+            aria-label="Room or scene context for MobileCLIP"
+            value={sceneContext}
+            onChange={(e) => setSceneContext(e.target.value as SceneContext)}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
+            title="Filter MobileCLIP vocabulary to the room or scene you are scanning"
+          >
+            <option value="all">Room: All (321)</option>
+            <option value="desk">Room: Desk &amp; Tech</option>
+            <option value="barber">Room: Barber &amp; Beauty</option>
+            <option value="kitchen">Room: Kitchen &amp; Food</option>
+            <option value="home">Room: Home &amp; Tools</option>
+            <option value="personal">Room: Personal</option>
+            <option value="outdoors">Room: Outdoors</option>
+          </select>
+
+          <button
+            type="button"
+            aria-pressed={boxesOnlyMode}
+            onClick={() => {
+              trackerRef.current.reset();
+              setBoxesOnlyMode((v) => !v);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition ${
+              boxesOnlyMode
+                ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200 hover:bg-indigo-500/30'
+                : 'bg-slate-950 border-slate-700 text-slate-300 hover:text-white'
+            }`}
+            title={
+              boxesOnlyMode
+                ? 'Boxes Only: hides live labels and identifies with MobileCLIP when you tap a box'
+                : 'Live Labels: shows detector guesses live on boxes'
+            }
+          >
+            {boxesOnlyMode ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5" />
+                Boxes Only
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                Live Labels
+              </>
+            )}
+          </button>
         </div>
       )}
 
@@ -807,48 +1052,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         </div>
       )}
 
-      {/* Active Camera Info & Device Selector */}
-      {inputMode === 'camera' && (cameras.length > 1 || activeCameraLabel) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-slate-400 font-medium shrink-0">Camera:</span>
-            {cameras.length > 1 ? (
-              <select
-                id="camera-device-select"
-                value={selectedDeviceId}
-                onChange={(e) => {
-                  selectedDeviceIdRef.current = e.target.value;
-                  setSelectedDeviceId(e.target.value);
-                  startCamera(e.target.value);
-                }}
-                className="max-w-xs rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-xs text-white focus:outline-none focus:border-indigo-500"
-              >
-                {cameras.map((cam, idx) => (
-                  <option key={cam.deviceId || idx} value={cam.deviceId}>
-                    {cam.label || `Camera ${idx + 1}`}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="text-slate-200 truncate">
-                {activeCameraLabel || 'Default Camera'}
-              </span>
-            )}
-            {activeResolution && (
-              <span className="text-slate-500 shrink-0">({activeResolution})</span>
-            )}
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setUseCanvasRender((v) => !v)}
-            className="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 hover:text-white transition"
-            title="Toggle between 2D Canvas and direct Video rendering"
-          >
-            Renderer: {useCanvasRender ? 'Canvas (Safe)' : 'Direct Video'}
-          </button>
-        </div>
-      )}
 
       {/* Main Viewfinder */}
       <div
@@ -863,11 +1067,6 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           muted
           onLoadedMetadata={() => {
             updateMediaLayout();
-            if (videoRef.current?.videoWidth && videoRef.current?.videoHeight) {
-              setActiveResolution(
-                `${videoRef.current.videoWidth}×${videoRef.current.videoHeight}`
-              );
-            }
           }}
           className={`w-full h-full object-contain bg-black transition-opacity ${
             inputMode === 'camera' && !isFrozen && cameraActive && !useCanvasRender
@@ -964,12 +1163,47 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           </div>
         )}
 
+        {/* Drag-to-Box Custom Region Layer (active on Frozen Frames & Uploaded Photos) */}
+        {canDragSelect && mediaLayout && (
+          <div
+            onPointerDown={handleDragPointerDown}
+            onPointerMove={handleDragPointerMove}
+            onPointerUp={handleDragPointerUp}
+            onPointerCancel={() => setDragBox(null)}
+            style={{
+              left: `${mediaLayout.offsetX}px`,
+              top: `${mediaLayout.offsetY}px`,
+              width: `${mediaLayout.renderWidth}px`,
+              height: `${mediaLayout.renderHeight}px`,
+            }}
+            className="absolute z-10 cursor-crosshair touch-none"
+            aria-label="Drag to draw a custom box around any object"
+            title="Drag a box around any object to identify it with MobileCLIP"
+          >
+            {dragBox && (
+              <div
+                style={{
+                  left: `${Math.min(dragBox.startX, dragBox.currentX)}px`,
+                  top: `${Math.min(dragBox.startY, dragBox.currentY)}px`,
+                  width: `${Math.abs(dragBox.currentX - dragBox.startX)}px`,
+                  height: `${Math.abs(dragBox.currentY - dragBox.startY)}px`,
+                }}
+                className="absolute border-2 border-dashed border-emerald-400 bg-emerald-400/15 rounded-lg pointer-events-none shadow-lg"
+              >
+                <span className="absolute -top-6 left-0 px-2 py-0.5 rounded bg-emerald-500 text-slate-950 text-[11px] font-bold whitespace-nowrap shadow">
+                  Release to identify (CLIP)
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Interactive Bounding Box Overlay */}
         {mediaLayout &&
           detections.length > 0 &&
           ((inputMode === 'camera' && (cameraActive || isFrozen)) ||
             (inputMode === 'upload' && Boolean(uploadedImageUrl))) && (
-            <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute inset-0 z-20 pointer-events-none">
               {detections.map((obj, index) => {
                 const scaleX = mediaLayout.renderWidth / mediaLayout.naturalWidth;
                 const scaleY = mediaLayout.renderHeight / mediaLayout.naturalHeight;
@@ -993,20 +1227,36 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                       borderColor: color,
                     }}
                     className="absolute pointer-events-auto border-2 rounded-lg transition hover:bg-white/10 focus:outline-none group cursor-pointer"
-                    title={`Tap to refine & save "${dict.word}"`}
+                    title={
+                      boxesOnlyMode
+                        ? `Tap box #${index + 1} to identify with MobileCLIP`
+                        : `Tap to refine & save "${dict.word}"`
+                    }
                   >
                     <span
                       style={{ backgroundColor: color }}
                       className="absolute -top-7 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold text-white shadow whitespace-nowrap"
                     >
-                      <span>{dict.word}</span>
-                      {dict.spanish && (
-                        <span className="opacity-85 font-normal hidden sm:inline">
-                          · {dict.spanish.split('/')[0].trim()}
-                        </span>
+                      {boxesOnlyMode ? (
+                        <>
+                          <span>#{index + 1}</span>
+                          <span className="opacity-90 font-normal hidden sm:inline">
+                            · Tap to identify
+                          </span>
+                          <Crosshair className="w-3 h-3 ml-0.5" />
+                        </>
+                      ) : (
+                        <>
+                          <span>{dict.word}</span>
+                          {dict.spanish && (
+                            <span className="opacity-85 font-normal hidden sm:inline">
+                              · {dict.spanish.split('/')[0].trim()}
+                            </span>
+                          )}
+                          <span className="opacity-80">{Math.round(obj.score * 100)}%</span>
+                          <Plus className="w-3.5 h-3.5 ml-0.5" />
+                        </>
                       )}
-                      <span className="opacity-80">{Math.round(obj.score * 100)}%</span>
-                      <Plus className="w-3.5 h-3.5 ml-0.5" />
                     </span>
                   </button>
                 );
@@ -1016,32 +1266,43 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
         {/* Scanning / Refining Indicator */}
         {(isScanningPhoto || isIdentifying) && (
-          <div className="absolute top-3 right-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/85 text-indigo-300 text-xs font-medium backdrop-blur">
+          <div className="absolute top-3 right-3 z-30 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/85 text-indigo-300 text-xs font-medium backdrop-blur">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            {isIdentifying ? 'Refining with 1K AI…' : 'Detecting objects…'}
+            {isIdentifying ? 'Refining with MobileCLIP…' : 'Detecting objects…'}
           </div>
         )}
 
         {/* Frozen Badge */}
         {isFrozen && inputMode === 'camera' && (
-          <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-bold shadow">
+          <div className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-bold shadow">
             <Pause className="w-3.5 h-3.5" />
-            FRAME FROZEN — Tap any box or Identify Center
+            FRAME FROZEN — Tap a box or drag to select any object
           </div>
         )}
 
         {/* Camera / Photo Action Controls */}
-        <div className="absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="absolute bottom-3 inset-x-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
           {inputMode === 'camera' && cameraActive ? (
             <>
               <button
                 type="button"
                 onClick={() => {
+                  if (cameras.length > 1) {
+                    const idx = cameras.findIndex((c) => c.deviceId === selectedDeviceId);
+                    const nextCam = cameras[(idx + 1) % cameras.length];
+                    if (nextCam) {
+                      selectedDeviceIdRef.current = nextCam.deviceId;
+                      setSelectedDeviceId(nextCam.deviceId);
+                      startCamera(nextCam.deviceId);
+                      return;
+                    }
+                  }
                   selectedDeviceIdRef.current = '';
                   setSelectedDeviceId('');
                   setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
                 }}
                 className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-900 text-white text-xs font-medium border border-slate-700/80 backdrop-blur transition"
+                title={cameras.length > 1 ? 'Switch to next camera' : 'Flip front/back camera'}
               >
                 <SwitchCamera className="w-4 h-4" />
                 Flip
@@ -1053,10 +1314,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                   disabled={!canIdentifyCenter || isIdentifying}
                   onClick={handleIdentifyCenter}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg backdrop-blur transition disabled:opacity-50"
-                  title="Identify the centered object using 1,000-class AI"
+                  title="Identify the centered object using MobileCLIP zero-shot AI"
                 >
                   <Crosshair className="w-4 h-4" />
-                  Identify Center (1K)
+                  Identify Center (CLIP)
                 </button>
 
                 <button
@@ -1091,7 +1352,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg transition disabled:opacity-50"
               >
                 <Crosshair className="w-4 h-4" />
-                Identify Whole Photo (1K)
+                Identify Whole Photo (CLIP)
               </button>
               <button
                 type="button"
@@ -1110,10 +1371,12 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
       <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
         <div className="flex items-center justify-between mb-2.5 flex-wrap gap-1">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Detected Objects ({detections.length}) — Tap to Refine & Save
+            {boxesOnlyMode
+              ? `Detected Boxes (${detections.length}) — Tap to Identify with CLIP`
+              : `Detected Objects (${detections.length}) — Tap to Refine & Save`}
           </h3>
           <span className="text-xs text-slate-500">
-            Object not listed? Center it & tap <strong>Identify Center (1K)</strong>
+            Object not listed? Center it & tap <strong>Identify Center (CLIP)</strong>
           </span>
         </div>
 
@@ -1122,37 +1385,36 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
             {modelStatus === 'ready' && rawHint ? (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-slate-400">Closest raw match:</span>
-                  <span className="font-semibold text-white">
-                    {lookupDictionaryEntry(rawHint.label).word}
-                  </span>
-                  {lookupDictionaryEntry(rawHint.label).spanish && (
-                    <span className="text-indigo-300">
-                      ({lookupDictionaryEntry(rawHint.label).spanish.split('/')[0].trim()})
+                  {boxesOnlyMode ? (
+                    <span className="text-slate-300">
+                      Low-confidence box spotted — tap to identify with MobileCLIP
                     </span>
+                  ) : (
+                    <>
+                      <span className="text-slate-400">Closest raw match:</span>
+                      <span className="font-semibold text-white">
+                        {lookupDictionaryEntry(rawHint.label).word}
+                      </span>
+                      {lookupDictionaryEntry(rawHint.label).spanish && (
+                        <span className="text-indigo-300">
+                          ({lookupDictionaryEntry(rawHint.label).spanish.split('/')[0].trim()})
+                        </span>
+                      )}
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">
+                        {Math.round(rawHint.score * 100)}%
+                      </span>
+                      <span className="text-slate-500">
+                        {rawHint.reason === 'below-threshold'
+                          ? `— below ${Math.round(minConfidence * 100)}% threshold`
+                          : rawHint.reason === 'filtered-broad'
+                            ? '— hidden by broad-label filter'
+                            : '— confirming… hold steady'}
+                      </span>
+                    </>
                   )}
-                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">
-                    {Math.round(rawHint.score * 100)}%
-                  </span>
-                  <span className="text-slate-500">
-                    {rawHint.reason === 'below-threshold'
-                      ? `— below ${Math.round(minConfidence * 100)}% threshold`
-                      : rawHint.reason === 'filtered-broad'
-                        ? '— hidden by broad-label filter'
-                        : '— confirming… hold steady'}
-                  </span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  {rawHint.reason === 'filtered-broad' && (
-                    <button
-                      type="button"
-                      onClick={() => setHideBroadLabels(false)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium transition"
-                    >
-                      Show broad labels
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -1165,16 +1427,25 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                     }
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white font-semibold transition"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Use anyway
+                    {boxesOnlyMode ? (
+                      <>
+                        <Crosshair className="w-3.5 h-3.5" />
+                        Identify box
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        Use anyway
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
             ) : (
               <p className="text-sm text-slate-400">
                 {modelStatus !== 'ready'
-                  ? 'Loading YOLOv8 Open Images (601 classes)…'
-                  : 'No objects seen yet. Move back slightly in good lighting, or center an item in the dashed box and tap "Identify Center (1K)".'}
+                  ? 'Loading YOLOv8s Open Images (601 classes)…'
+                  : 'No objects seen yet. Move back slightly in good lighting, or center an item in the dashed box and tap "Identify Center (CLIP)".'}
               </p>
             )}
           </div>
@@ -1194,16 +1465,26 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: color }}
                   />
-                  <span className="font-semibold text-white">{dict.word}</span>
-                  {dict.spanish && (
-                    <span className="text-xs text-indigo-300">
-                      ({dict.spanish.split('/')[0].trim()})
-                    </span>
+                  {boxesOnlyMode ? (
+                    <>
+                      <span className="font-semibold text-white">Object #{idx + 1}</span>
+                      <span className="text-xs text-indigo-300">Tap to identify</span>
+                      <Crosshair className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition" />
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-white">{dict.word}</span>
+                      {dict.spanish && (
+                        <span className="text-xs text-indigo-300">
+                          ({dict.spanish.split('/')[0].trim()})
+                        </span>
+                      )}
+                      <span className="text-xs text-slate-500">
+                        {Math.round(obj.score * 100)}%
+                      </span>
+                      <Plus className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition" />
+                    </>
                   )}
-                  <span className="text-xs text-slate-500">
-                    {Math.round(obj.score * 100)}%
-                  </span>
-                  <Plus className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition" />
                 </button>
               );
             })}

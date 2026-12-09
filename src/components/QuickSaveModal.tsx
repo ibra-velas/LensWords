@@ -9,12 +9,19 @@ import {
 import type { DetectionSource, LabelSuggestion, VocabularyItem } from '../types/vocab';
 import { speakEnglish } from '../utils/speech';
 
+export interface CrossCheckInfo {
+  status: 'verified' | 'corrected' | 'alternative';
+  detectorLabel: string;
+  detectorScore: number;
+}
+
 export interface QuickSaveDraft {
   label: string;
   confidence: number | null;
   imageDataUrl: string | null;
   source: DetectionSource;
   suggestions?: LabelSuggestion[];
+  crossCheck?: CrossCheckInfo;
 }
 
 interface QuickSaveModalProps {
@@ -51,6 +58,17 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
     if (!draft) return;
     applyLabel(draft.label, draft.confidence);
   }, [draft]);
+
+  useEffect(() => {
+    if (!draft) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [draft, onClose]);
 
   useEffect(() => {
     if (!draft || !word.trim()) {
@@ -137,6 +155,9 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
       role="dialog"
       aria-modal="true"
       aria-label="Save detected word"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800">
@@ -195,6 +216,16 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
                     {Math.round(selectedConfidence * 100)}% confidence
                   </span>
                 )}
+                {draft.crossCheck?.status === 'verified' && (
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    ✓ Verified by CLIP
+                  </span>
+                )}
+                {draft.crossCheck?.status === 'corrected' && (
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    ✦ Corrected by CLIP (box saw &ldquo;{draft.crossCheck.detectorLabel}&rdquo;)
+                  </span>
+                )}
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
                   {category}
                 </span>
@@ -225,6 +256,9 @@ export function QuickSaveModal({ draft, onClose, onSaved }: QuickSaveModalProps)
                     >
                       <span>{dict.word}</span>
                       <span className="opacity-70">{Math.round(sug.score * 100)}%</span>
+                      <span className="text-[10px] uppercase tracking-wide opacity-55">
+                        {sug.source === 'classifier' ? 'CLIP' : 'BOX'}
+                      </span>
                     </button>
                   );
                 })}

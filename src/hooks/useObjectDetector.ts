@@ -7,16 +7,24 @@ import {
 import type {
   DetectedObject,
   DetectionRunResult,
+  InferenceBackend,
   LabelSuggestion,
   RawMatchHint,
+  SceneContext,
 } from '../types/vocab';
 import { cleanModelLabel } from '../data/cocoDictionary';
 import {
   detectWithYoloOiv7,
+  getYoloOiv7Provider,
   isYoloOiv7Loaded,
   loadYoloOiv7Session,
   resetYoloOiv7Session,
 } from '../engines/yoloOiv7';
+import {
+  classifyWithMobileClip,
+  isMobileClipLoaded,
+  loadMobileClipClassifier,
+} from '../engines/mobileClipClassifier';
 
 export type DetectorEngine = 'yolo-oiv7' | 'mediapipe';
 type DetectorStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -138,8 +146,12 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
     return sharedDetectorInstance ? 'ready' : 'loading';
   });
   const [classifierReady, setClassifierReady] = useState<boolean>(
-    Boolean(sharedClassifierInstance)
+    Boolean(isMobileClipLoaded() || sharedClassifierInstance)
   );
+  const [backend, setBackend] = useState<InferenceBackend | null>(() => {
+    if (initialEngine === 'yolo-oiv7') return getYoloOiv7Provider();
+    return sharedDetectorInstance ? 'mediapipe' : null;
+  });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -150,13 +162,15 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
       try {
         if (engine === 'yolo-oiv7') {
           if (!isYoloOiv7Loaded()) setStatus('loading');
-          await loadYoloOiv7Session();
+          const provider = await loadYoloOiv7Session();
           if (!active) return;
+          setBackend(provider);
           setStatus('ready');
         } else {
           if (!sharedDetectorInstance) setStatus('loading');
           await loadSharedMediaPipeDetector();
           if (!active) return;
+          setBackend('mediapipe');
           setStatus('ready');
         }
       } catch (err) {
@@ -184,28 +198,54 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
     };
   }, [engine]);
 
+  // Gently preload MobileCLIP-S2 in its background worker once the primary detector is ready
+  // so the first "Identify Center" or box-tap refinement responds immediately.
+  useEffect(() => {
+    if (status !== 'ready' || isMobileClipLoaded()) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      loadMobileClipClassifier()
+        .then(() => {
+          if (active) setClassifierReady(true);
+        })
+        .catch((err) => {
+          console.warn('MobileCLIP background preload skipped (will fallback if needed):', err);
+        });
+    }, 1200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [status]);
+
   const detect = useCallback(
     async (
       source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
-      minScore = 0.35,
+      minScore = 0.2,
       hideBroadLabels = true
     ): Promise<DetectionRunResult> => {
       if (engine === 'yolo-oiv7') {
-        return detectWithYoloOiv7(source, {
+        const res = await detectWithYoloOiv7(source, {
           minScore,
+          trackingFloor: Math.max(0.08, Math.min(minScore, minScore * 0.45)),
           hideBroadLabels,
           maxResults: 12,
         });
+        if (res.provider) {
+          setBackend((prev) => (prev === res.provider ? prev : res.provider!));
+        }
+        return res;
       }
 
       const prepared = prepareInputCanvas(source);
-      if (!prepared) return { objects: [], topRawHint: null };
+      if (!prepared) return { objects: [], topRawHint: null, trackCandidates: [] };
 
       const detector = sharedDetectorInstance ?? (await loadSharedMediaPipeDetector());
       const result = detector.detect(prepared.input);
       const rawDetections = result.detections ?? [];
 
       const mapped: DetectedObject[] = [];
+      const trackCandidates: DetectedObject[] = [];
       let bestBelow: RawMatchHint | null = null;
 
       for (let i = 0; i < rawDetections.length; i++) {
@@ -223,27 +263,37 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
         const h = box.height * prepared.scaleY;
         if (w < 8 || h < 8) continue;
 
+        const candidateObj: DetectedObject = {
+          id: `mp-${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
+          label: rawName,
+          score: topCat.score,
+          bbox: [x, y, w, h],
+        };
+
         if (topCat.score >= minScore) {
-          mapped.push({
-            id: `mp-${rawName}-${i}-${Math.round(x)}-${Math.round(y)}`,
-            label: rawName,
-            score: topCat.score,
-            bbox: [x, y, w, h],
-          });
-        } else if (!bestBelow || topCat.score > bestBelow.score) {
-          bestBelow = {
-            label: rawName,
-            score: topCat.score,
-            reason: 'below-threshold',
-            bbox: [x, y, w, h],
-          };
+          mapped.push(candidateObj);
+          trackCandidates.push(candidateObj);
+        } else {
+          if (topCat.score >= Math.max(0.15, minScore * 0.5)) {
+            trackCandidates.push(candidateObj);
+          }
+          if (!bestBelow || topCat.score > bestBelow.score) {
+            bestBelow = {
+              label: rawName,
+              score: topCat.score,
+              reason: 'below-threshold',
+              bbox: [x, y, w, h],
+            };
+          }
         }
       }
 
       const objects = mapped.sort((a, b) => b.score - a.score);
       return {
         objects,
+        trackCandidates: trackCandidates.sort((a, b) => b.score - a.score),
         topRawHint: objects.length === 0 ? bestBelow : null,
+        provider: 'mediapipe',
       };
     },
     [engine]
@@ -252,8 +302,21 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
   const classifyImage = useCallback(
     async (
       source: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement,
-      topK = 4
+      topK = 4,
+      sceneContext: SceneContext = 'all'
     ): Promise<LabelSuggestion[]> => {
+      // 1. Primary zero-shot classifier: MobileCLIP-S0 matched against our curated vocabulary
+      try {
+        const clipSuggestions = await classifyWithMobileClip(source, topK, sceneContext);
+        setClassifierReady(true);
+        if (clipSuggestions.length > 0) {
+          return clipSuggestions;
+        }
+      } catch (err) {
+        console.warn('MobileCLIP classification failed, falling back to MediaPipe 1K:', err);
+      }
+
+      // 2. Fallback: MediaPipe EfficientNet-Lite2 (1,000 ImageNet classes)
       const prepared = prepareInputCanvas(source);
       if (!prepared) return [];
 
@@ -294,7 +357,10 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
     if (engine === 'yolo-oiv7') {
       resetYoloOiv7Session();
       loadYoloOiv7Session()
-        .then(() => setStatus('ready'))
+        .then((provider) => {
+          setBackend(provider);
+          setStatus('ready');
+        })
         .catch((err) => {
           console.error(err);
           resetYoloOiv7Session();
@@ -306,7 +372,10 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
       sharedDetectorPromise = null;
       sharedDetectorInstance = null;
       loadSharedMediaPipeDetector()
-        .then(() => setStatus('ready'))
+        .then(() => {
+          setBackend('mediapipe');
+          setStatus('ready');
+        })
         .catch((err) => {
           console.error(err);
           sharedDetectorPromise = null;
@@ -316,5 +385,5 @@ export function useObjectDetector(initialEngine: DetectorEngine = 'yolo-oiv7') {
     }
   }, [engine]);
 
-  return { engine, setEngine, status, classifierReady, error, detect, classifyImage, retry };
+  return { engine, setEngine, status, backend, classifierReady, error, detect, classifyImage, retry };
 }

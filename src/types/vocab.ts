@@ -51,9 +51,24 @@ export interface RawMatchHint {
   bbox: [number, number, number, number];
 }
 
+export type InferenceBackend = 'webgpu' | 'wasm' | 'mediapipe';
+
+export type SceneContext =
+  | 'all'
+  | 'desk'
+  | 'kitchen'
+  | 'home'
+  | 'personal'
+  | 'barber'
+  | 'outdoors';
+
 export interface DetectionRunResult {
   objects: DetectedObject[];
   topRawHint: RawMatchHint | null;
+  /** Lower-threshold post-NMS candidates fed into the multi-frame IoU tracker. */
+  trackCandidates?: DetectedObject[];
+  provider?: InferenceBackend;
+  inferenceMs?: number;
 }
 
 export interface DictionaryEntry {

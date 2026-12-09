@@ -9,6 +9,12 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
+    resolve: {
+      conditions: ['onnxruntime-web-use-extern-wasm'],
+    },
+    worker: {
+      format: 'es',
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -36,14 +42,28 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
-          globIgnores: ['models/*.onnx'],
+          globIgnores: ['models/*.onnx', 'models/*.bin'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
             {
-              urlPattern: /\/models\/.*\.onnx$/i,
+              urlPattern: /\/models\/.*\.(onnx|bin)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'yolo-oiv7-onnx-model',
+                cacheName: 'lenswords-local-models',
+                expiration: {
+                  maxEntries: 6,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/huggingface\.co\/Xenova\/mobileclip_s0\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mobileclip-vision-model',
                 expiration: {
                   maxEntries: 4,
                   maxAgeSeconds: 60 * 60 * 24 * 90,

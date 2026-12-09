@@ -31,8 +31,8 @@ export function cropObjectToCanvas(
   if (!sourceWidth || !sourceHeight) return null;
 
   const [rawX, rawY, rawW, rawH] = bbox;
-  const padX = rawW * 0.1;
-  const padY = rawH * 0.1;
+  const padX = rawW * 0.15;
+  const padY = rawH * 0.15;
 
   const sx = Math.max(0, Math.floor(rawX - padX));
   const sy = Math.max(0, Math.floor(rawY - padY));
