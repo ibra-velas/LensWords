@@ -13,9 +13,37 @@
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-16A34A?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![ONNX + WebGPU](https://img.shields.io/badge/On--Device_AI-WebGPU_%2F_WASM-EF4444?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai/)
 [![PWA Ready](https://img.shields.io/badge/PWA-Offline_Ready-F59E0B?style=for-the-badge&logo=pwa&logoColor=white)](https://vite-pwa-org.netlify.app/)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-6366F1?style=for-the-badge)](./LICENSE)
 
 [English](#-english) · [Español](#-español) · [Live App](https://ibra-velas.github.io/LensWords/)
 
+</div>
+
+---
+
+### Preview / Vista previa
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="33%">
+        <img src="./docs/screenshots/mobile-words-light.png" alt="Mis Palabras - Mobile Light Mode" width="240" /><br />
+        <sub><b>Mis Palabras</b> · Mobile Light</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./docs/screenshots/mobile-practice-dark.png" alt="Practicar 3D Flashcards - Mobile Dark Mode" width="240" /><br />
+        <sub><b>Practicar (SM-2)</b> · Mobile Dark</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./docs/screenshots/mobile-streak-light.png" alt="Racha Diaria - Daily Streak Modal" width="240" /><br />
+        <sub><b>Racha Diaria</b> · 7-Day Tracker</sub>
+      </td>
+    </tr>
+  </table>
+  <br />
+  <img src="./docs/screenshots/desktop-words-dark.png" alt="LensWords Desktop Dark Mode" width="820" />
+  <br />
+  <sub><b>Desktop View</b> · Dark Mode (3-column visual vocabulary grid)</sub>
 </div>
 
 ---
@@ -61,6 +89,14 @@ flowchart LR
   - Ergonomic thumb-zone controls (`≥ 44–48px` tap targets), mobile bottom navigation, and one-handed bottom sheets.
   - Full **Light / Dark / System** theme support and Spanish UI designed for Spanish speakers learning English.
   - Installable **PWA** with Workbox caching for offline use.
+
+### Engineering Highlights
+
+- **Zero-Backend Dual-Stage AI Pipeline:** Runs `YOLOv8s-OIV7` (601 object classes) and `MobileCLIP-S0` zero-shot classification completely in the browser with **WebGPU** acceleration and automatic **WASM** fallback — zero server costs, zero API keys, and full privacy.
+- **60 fps UI via Web Workers + Multi-Frame Stabilization:** Offloads heavy ONNX tensor inference to dedicated Web Workers and smooths live bounding boxes with a multi-frame tracker (`detectionTracker.ts`) to prevent jitter.
+- **Cross-Browser Camera Resilience:** Renders live camera frames through a 2D Canvas mirror with automated green-frame diagnostics to bypass Chromium hardware video overlay issues on Windows, plus instant Photo Upload fallback.
+- **Offline-First Persistence & Spaced Repetition:** Stores cropped thumbnails and vocabulary records locally in **IndexedDB (Dexie)**, powers adaptive review scheduling with the **SM-2 algorithm**, and caches models/assets via Workbox PWA.
+- **Thumb-First Mobile UX:** Designed around `≥ 44–48px` ergonomic tap targets, native-style camera shutter controls, one-handed bottom sheets, zero-flash Light/Dark/System theming, and a real daily streak tracker.
 
 ### Tech Stack
 
@@ -128,6 +164,19 @@ LensWords/
 
 Every push to `main` automatically builds the PWA (with `VITE_BASE_PATH=/LensWords/`) and publishes it to GitHub Pages via `.github/workflows/deploy.yml`.
 
+### License & Third-Party AI Models
+
+LensWords is licensed under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](./LICENSE)**. Third-party pretrained AI models retain their original licenses:
+
+| Component | Provider | License | Notes |
+| :--- | :--- | :--- | :--- |
+| **LensWords App** | Ibrahim Velasquez | [AGPL-3.0](./LICENSE) | Open-source web application |
+| **YOLOv8s-OIV7** (`yolov8s-oiv7.onnx`) | Ultralytics | AGPL-3.0 | Bundled on-device object detector |
+| **MobileCLIP-S0** (`Xenova/mobileclip_s0`) | Apple / Xenova | Apple AMLR | **Non-commercial / research & educational use only** |
+| **MediaPipe Vision** | Google | Apache-2.0 | Fast fallback detector & classifier |
+
+> Because MobileCLIP-S0 is governed by the Apple Machine Learning Research (AMLR) license, this project in its default configuration is intended for **personal, educational, and non-commercial portfolio use**.
+
 ---
 
 ## 🇪🇸 Español
@@ -163,6 +212,14 @@ Todo corre **100% en tu dispositivo**: sin servidores externos, sin cuentas, sin
   - **Tema Claro / Oscuro / Automático** según el sistema e interfaz completa en español.
   - **PWA instalable** con caché offline mediante Workbox.
 
+### Retos Técnicos Resueltos
+
+- **Pipeline IA local en dos etapas sin servidor:** Ejecuta `YOLOv8s-OIV7` (601 clases) y clasificación *zero-shot* con `MobileCLIP-S0` directo en el navegador usando **WebGPU** con respaldo automático a **WASM** — cero costos de backend y privacidad total.
+- **UI fluida a 60 fps con Web Workers:** Toda la inferencia de tensores ONNX corre fuera del hilo principal en Web Workers dedicados, combinada con un rastreador multiframe (`detectionTracker.ts`) para estabilizar las cajas en vivo.
+- **Compatibilidad de cámara en navegadores:** Renderiza la vista previa mediante espejo en Canvas 2D con diagnóstico automático de pantallas verdes en Chromium, además de respaldo inmediato con subida de fotos.
+- **Almacenamiento offline y repaso espaciado:** Guarda fotos recortadas y vocabulario en **IndexedDB (Dexie)**, calcula intervalos con el algoritmo **SM-2** y cachea activos y modelos con Workbox PWA.
+- **Ergonomía *mobile-first*:** Controles diseñados para el pulgar (`≥ 44–48px`), obturador estilo cámara nativa, *bottom sheets* para una sola mano, tema Claro/Oscuro/Auto sin parpadeo y racha diaria real.
+
 ### Ejecución en local
 
 ```bash
@@ -185,3 +242,24 @@ Abre `http://localhost:5173` en tu navegador.
 
 - **`v1-pre-ui-redesign`** — Pipeline de visión WebGPU YOLOv8s-OIV7 + MobileCLIP-S0, modo Solo Cajas, Arrastrar para seleccionar, paquete Barbería y modos de práctica.
 - **`v2-ui-redesign`** — Rediseño integral *mobile-first* en español, sistema de color semántico de 5 colores, tema Claro/Oscuro/Auto, ergonomía para pulgar y racha diaria real.
+
+### Licencia y Modelos de IA de Terceros
+
+LensWords se distribuye bajo la licencia **[GNU AGPL-3.0](./LICENSE)**. Los modelos preentrenados de terceros conservan sus licencias originales (`YOLOv8s-OIV7` bajo **AGPL-3.0** de Ultralytics, `MobileCLIP-S0` bajo **Apple AMLR — solo uso educativo / no comercial**, y `MediaPipe` bajo **Apache-2.0** de Google).
+
+---
+
+<div align="center">
+
+### Author / Autor
+
+**Ibrahim Velasquez**  
+*Building practical web apps & on-device AI experiences · Construyendo apps web prácticas y experiencias de IA local*
+
+[![GitHub](https://img.shields.io/badge/GitHub-ibra--velas-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ibra-velas)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Ibrahim_Velasquez-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/ibrahim-velasquez/)
+[![Live Demo](https://img.shields.io/badge/Try_LensWords-Live-16A34A?style=for-the-badge&logo=googlechrome&logoColor=white)](https://ibra-velas.github.io/LensWords/)
+
+<sub>If you found LensWords useful or inspiring, feel free to star the repo or connect!</sub>
+
+</div>
