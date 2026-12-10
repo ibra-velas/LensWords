@@ -1,11 +1,140 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Nunito", "Plus Jakarta Sans", ui-rounded, system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
 
 @layer base {
   html,
   body,
   #root {
     height: 100%;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
   }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Tactile 3D Duolingo-inspired buttons (Guacamaya Roja palette) */
+.btn-3d {
+  transition: transform 90ms ease, filter 120ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.btn-3d-jungle {
+  background-color: #16a34a;
+  color: #ffffff;
+  border-bottom: 4px solid #15803d;
+}
+.btn-3d-jungle:hover:not(:disabled) {
+  background-color: #15803d;
+}
+.dark .btn-3d-jungle {
+  background-color: #22c55e;
+  color: #052e16;
+  border-bottom-color: #15803d;
+}
+.dark .btn-3d-jungle:hover:not(:disabled) {
+  background-color: #4ade80;
+}
+
+.btn-3d-cobalt {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-bottom: 4px solid #1d4ed8;
+}
+.btn-3d-cobalt:hover:not(:disabled) {
+  background-color: #1d4ed8;
+}
+.dark .btn-3d-cobalt {
+  background-color: #3b82f6;
+  color: #ffffff;
+  border-bottom-color: #1d4ed8;
+}
+.dark .btn-3d-cobalt:hover:not(:disabled) {
+  background-color: #60a5fa;
+}
+
+.btn-3d-coral {
+  background-color: #ef4444;
+  color: #ffffff;
+  border-bottom: 4px solid #b91c1c;
+}
+.btn-3d-coral:hover:not(:disabled) {
+  background-color: #dc2626;
+}
+.dark .btn-3d-coral {
+  background-color: #f87171;
+  color: #450a0a;
+  border-bottom-color: #dc2626;
+}
+.dark .btn-3d-coral:hover:not(:disabled) {
+  background-color: #fca5a5;
+}
+
+.btn-3d-gold {
+  background-color: #f59e0b;
+  color: #451a03;
+  border-bottom: 4px solid #b45309;
+}
+.btn-3d-gold:hover:not(:disabled) {
+  background-color: #d97706;
+  color: #ffffff;
+}
+.dark .btn-3d-gold {
+  background-color: #fbbf24;
+  color: #451a03;
+  border-bottom-color: #b45309;
+}
+.dark .btn-3d-gold:hover:not(:disabled) {
+  background-color: #fcd34d;
+}
+
+.btn-3d-turquoise {
+  background-color: #0891b2;
+  color: #ffffff;
+  border-bottom: 4px solid #0e7490;
+}
+.btn-3d-turquoise:hover:not(:disabled) {
+  background-color: #0e7490;
+}
+.dark .btn-3d-turquoise {
+  background-color: #22d3ee;
+  color: #083344;
+  border-bottom-color: #0891b2;
+}
+.dark .btn-3d-turquoise:hover:not(:disabled) {
+  background-color: #67e8f9;
+}
+
+.btn-3d-surface {
+  background-color: #ffffff;
+  color: #1e293b;
+  border: 2px solid #e2e8f0;
+  border-bottom: 4px solid #cbd5e1;
+}
+.btn-3d-surface:hover:not(:disabled) {
+  background-color: #f8fafc;
+}
+.dark .btn-3d-surface {
+  background-color: #131d31;
+  color: #f1f5f9;
+  border: 2px solid #22314d;
+  border-bottom: 4px solid #162238;
+}
+.dark .btn-3d-surface:hover:not(:disabled) {
+  background-color: #1a2742;
 }
 
 /* 3D Flashcard Flip */
@@ -24,4 +153,62 @@
 
 .rotate-y-180 {
   transform: rotateY(180deg);
+}
+
+/* Playful animations */
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sheet-up {
+  0% {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes flame-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.animate-pop-in {
+  animation: pop-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-sheet-up {
+  animation: sheet-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-flame {
+  animation: flame-pulse 1.8s ease-in-out infinite;
+}
+
+/* Mobile Safe Area & Clean horizontal scrollbars */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

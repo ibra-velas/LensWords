@@ -15,6 +15,8 @@ import {
   Upload,
   CheckCircle2,
   AlertTriangle,
+  X,
+  Sparkles,
 } from 'lucide-react';
 import { useObjectDetector, type DetectorEngine } from '../hooks/useObjectDetector';
 import type {
@@ -52,13 +54,23 @@ interface MediaLayout {
   naturalHeight: number;
 }
 
+// Guacamaya Roja 5-color harmonious detection palette
 const BOX_COLORS = [
-  '#6366f1', // indigo
-  '#10b981', // emerald
-  '#38bdf8', // sky
-  '#f59e0b', // amber
-  '#ec4899', // pink
-  '#a855f7', // purple
+  '#2563EB', // Azul Cobalto
+  '#16A34A', // Verde Selva
+  '#F59E0B', // Amarillo Oro
+  '#EF4444', // Rojo Coral
+  '#06B6D4', // Turquesa Pluma
+];
+
+const SCENE_OPTIONS: { value: SceneContext; label: string; emoji: string }[] = [
+  { value: 'all', label: 'Todos (321)', emoji: '🌎' },
+  { value: 'desk', label: 'Escritorio y tech', emoji: '💻' },
+  { value: 'barber', label: 'Barbería y belleza', emoji: '💈' },
+  { value: 'kitchen', label: 'Cocina y comida', emoji: '🍳' },
+  { value: 'home', label: 'Hogar y herramientas', emoji: '🛋️' },
+  { value: 'personal', label: 'Personal', emoji: '🎒' },
+  { value: 'outdoors', label: 'Exterior', emoji: '🌿' },
 ];
 
 export function CameraScanner({ onWordSaved }: CameraScannerProps) {
@@ -821,10 +833,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     onWordSaved(item, mode);
     setToast(
       mode === 'added'
-        ? `Saved "${item.word}" (${item.spanish || 'English'}) to your table`
-        : `Updated "${item.word}" (seen ${item.timesSeen}x)`
+        ? `¡Guardaste "${item.word}"${item.spanish ? ` (${item.spanish})` : ''}! 🔥`
+        : `Actualizaste "${item.word}" (vista ${item.timesSeen}×)`
     );
-    window.setTimeout(() => setToast(null), 3200);
+    window.setTimeout(() => setToast(null), 3400);
   };
 
   const activeStillUrl = inputMode === 'upload' ? uploadedImageUrl : frozenDataUrl;
@@ -833,197 +845,58 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
     ((inputMode === 'camera' && (cameraActive || isFrozen)) ||
       (inputMode === 'upload' && Boolean(uploadedImageUrl)));
 
+  const activeSceneMeta =
+    SCENE_OPTIONS.find((s) => s.value === sceneContext) ?? SCENE_OPTIONS[0];
+
   return (
-    <div className="flex flex-col h-full gap-4">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl bg-slate-900 border border-slate-800 p-1">
-          <button
-            type="button"
-            onClick={() => setInputMode('camera')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
-              inputMode === 'camera'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Camera className="w-4 h-4" />
-            Live Camera
-          </button>
-          <button
-            type="button"
-            onClick={() => setInputMode('upload')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
-              inputMode === 'upload'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Upload className="w-4 h-4" />
-            Photo Upload
-          </button>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleUploadFile}
-          className="hidden"
-        />
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {modelStatus === 'loading' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-medium">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {engine === 'yolo-oiv7' ? 'Loading YOLOv8s (601)…' : 'Loading MediaPipe…'}
-            </span>
-          )}
-          {modelStatus === 'error' && (
-            <button
-              type="button"
-              onClick={retry}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium hover:bg-rose-500/25"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Retry Model
-            </button>
-          )}
-
-          <button
-            type="button"
-            aria-expanded={showControls}
-            onClick={() => setShowControls((v) => !v)}
-            className={`p-2 rounded-xl border transition ${
-              showControls
-                ? 'bg-slate-800 border-indigo-500 text-indigo-300'
-                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-            }`}
-            title="Scanner settings (model, room, labels)"
-            aria-label="Toggle scanner settings"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Collapsible Scanner Settings Drawer */}
-      {showControls && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800">
-          <select
-            aria-label="Object detection model"
-            value={engine}
-            onChange={(e) => {
-              const next = e.target.value as DetectorEngine;
-              setEngine(next);
-              setDetections([]);
-              setRawHint(null);
-              trackerRef.current.reset();
-              frozenLiveTracksRef.current = [];
-            }}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
-          >
-            <option value="yolo-oiv7">YOLOv8s Open Images (601 · 640px)</option>
-            <option value="mediapipe">MediaPipe Fast (80)</option>
-          </select>
-
-          {modelStatus === 'ready' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              {engine === 'yolo-oiv7'
-                ? `YOLOv8s-OIV7 (${modelBackend === 'webgpu' ? 'WebGPU' : 'WASM'})`
-                : 'MediaPipe Ready'}
-            </span>
-          )}
-
-          <select
-            aria-label="Room or scene context for MobileCLIP"
-            value={sceneContext}
-            onChange={(e) => setSceneContext(e.target.value as SceneContext)}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500"
-            title="Filter MobileCLIP vocabulary to the room or scene you are scanning"
-          >
-            <option value="all">Room: All (321)</option>
-            <option value="desk">Room: Desk &amp; Tech</option>
-            <option value="barber">Room: Barber &amp; Beauty</option>
-            <option value="kitchen">Room: Kitchen &amp; Food</option>
-            <option value="home">Room: Home &amp; Tools</option>
-            <option value="personal">Room: Personal</option>
-            <option value="outdoors">Room: Outdoors</option>
-          </select>
-
-          <button
-            type="button"
-            aria-pressed={boxesOnlyMode}
-            onClick={() => {
-              trackerRef.current.reset();
-              setBoxesOnlyMode((v) => !v);
-            }}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition ${
-              boxesOnlyMode
-                ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200 hover:bg-indigo-500/30'
-                : 'bg-slate-950 border-slate-700 text-slate-300 hover:text-white'
-            }`}
-            title={
-              boxesOnlyMode
-                ? 'Boxes Only: hides live labels and identifies with MobileCLIP when you tap a box'
-                : 'Live Labels: shows detector guesses live on boxes'
-            }
-          >
-            {boxesOnlyMode ? (
-              <>
-                <EyeOff className="w-3.5 h-3.5" />
-                Boxes Only
-              </>
-            ) : (
-              <>
-                <Eye className="w-3.5 h-3.5" />
-                Live Labels
-              </>
-            )}
-          </button>
-        </div>
-      )}
+    <div className="flex flex-col h-full gap-3.5 sm:gap-4">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleUploadFile}
+        className="hidden"
+      />
 
       {/* Model Error Banner */}
       {modelError && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
-            <span>{modelError}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-red-50 dark:bg-red-500/15 border-2 border-red-200 dark:border-red-500/40 text-red-900 dark:text-red-200 text-sm">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-5 h-5 shrink-0 text-red-500" />
+            <span className="font-medium">{modelError}</span>
           </div>
           <button
             type="button"
             onClick={retry}
-            className="px-3 py-1 rounded-lg bg-rose-500 text-white text-xs font-semibold hover:bg-rose-400"
+            className="min-h-12 px-4 rounded-2xl btn-3d btn-3d-coral font-display font-extrabold text-sm"
           >
-            Retry
+            Reintentar
           </button>
         </div>
       )}
 
       {/* Simulated or Blank-Green Camera Diagnostic Banner */}
       {inputMode === 'camera' && cameraActive && (isSimulatedCamera || isGreenStream) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm">
-          <div className="flex items-start gap-2 max-w-2xl">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border-2 border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-100 text-xs sm:text-sm">
+          <div className="flex items-start gap-2.5 max-w-2xl">
+            <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
             <span>
               <strong>
-                Green camera stream detected
+                Se detectó una señal de cámara verde
                 {activeCameraLabel ? ` (${activeCameraLabel})` : ''}.
               </strong>{' '}
               {isSimulatedCamera
-                ? 'This embedded browser uses a simulated green test camera instead of your physical webcam.'
-                : 'Your browser or camera driver is sending an empty green video frame (common inside embedded preview tabs, or when an IR/virtual camera or another app like Zoom/Teams is holding the webcam).'}{' '}
-              Try opening{' '}
-              <code className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-100">
+                ? 'Este navegador embebido usa una cámara simulada en lugar de tu cámara física.'
+                : 'Tu navegador o controlador está enviando un cuadro verde vacío (común en cámaras virtuales/IR o cuando otra app usa la cámara).'}{' '}
+              Prueba abrir{' '}
+              <code className="px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-slate-900 font-semibold">
                 http://localhost:5173
               </code>{' '}
-              in <strong>Chrome or Edge</strong>, pick another camera below, or use{' '}
-              <strong>Photo Upload</strong>.
+              en <strong>Chrome o Edge</strong>, cambia de cámara o usa{' '}
+              <strong>Subir foto</strong>.
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {cameras.length > 1 && (
               <button
                 type="button"
@@ -1036,28 +909,26 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                     startCamera(nextCam.deviceId);
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700 transition"
+                className="min-h-12 px-4 rounded-2xl btn-3d btn-3d-surface text-xs font-extrabold"
               >
-                Try Next Camera
+                Otra cámara
               </button>
             )}
             <button
               type="button"
               onClick={() => setInputMode('upload')}
-              className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition"
+              className="min-h-12 px-4 rounded-2xl btn-3d btn-3d-gold text-xs font-extrabold"
             >
-              Switch to Photo Upload
+              Cambiar a Foto
             </button>
           </div>
         </div>
       )}
 
-
-
-      {/* Main Viewfinder */}
+      {/* Main Immersive Native-Style Viewfinder */}
       <div
         ref={containerRef}
-        className="relative w-full aspect-[4/3] sm:aspect-[16/10] max-h-[58vh] rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 shadow-xl select-none"
+        className="relative w-full aspect-[3/4] sm:aspect-[16/10] max-h-[65vh] min-h-[380px] rounded-3xl overflow-hidden bg-slate-950 border-2 border-slate-200 dark:border-[#22314D] shadow-xl select-none"
       >
         {/* Underlying Video Stream */}
         <video
@@ -1075,7 +946,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           }`}
         />
 
-        {/* Safe 2D Canvas Live Mirror (avoids Chromium hardware video overlay green screens) */}
+        {/* Safe 2D Canvas Live Mirror */}
         <canvas
           ref={previewCanvasRef}
           className={`absolute inset-0 w-full h-full object-contain bg-black pointer-events-none transition-opacity ${
@@ -1090,7 +961,7 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
           <img
             ref={stillImgRef}
             src={activeStillUrl}
-            alt="Captured frame for object detection"
+            alt="Cuadro capturado para detección de objetos"
             onLoad={() => {
               updateMediaLayout();
               if (inputMode === 'upload') {
@@ -1104,61 +975,144 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         {/* Subtle Center Aim Reticle when no boxes are active */}
         {canIdentifyCenter && detections.length === 0 && !isScanningPhoto && (
           <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-            <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl border-2 border-dashed border-white/25" />
+            <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl border-2 border-dashed border-cyan-300/60 shadow-[0_0_24px_rgba(6,182,212,0.15)]" />
           </div>
         )}
 
+        {/* Top Floating Minimal Controls (Mode Pill + AI Status + Settings) */}
+        <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+          {/* Camera / Photo Segmented Switch (>= 44px height) */}
+          <div className="pointer-events-auto inline-flex items-center rounded-2xl bg-slate-950/75 border border-white/15 p-1 backdrop-blur-md shadow-lg">
+            <button
+              type="button"
+              onClick={() => setInputMode('camera')}
+              className={`min-h-11 inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-extrabold font-display transition ${
+                inputMode === 'camera'
+                  ? 'bg-red-500 text-white shadow'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+              Cámara
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputMode('upload')}
+              className={`min-h-11 inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-extrabold font-display transition ${
+                inputMode === 'upload'
+                  ? 'bg-blue-600 text-white shadow'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+              Foto
+            </button>
+          </div>
+
+          {/* Right Status + Settings Gear (>= 48x48px) */}
+          <div className="pointer-events-auto flex items-center gap-2">
+            {modelStatus === 'loading' && (
+              <span className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-2xl bg-slate-950/80 border border-cyan-400/40 text-cyan-200 text-xs font-bold backdrop-blur-md">
+                <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                <span className="hidden sm:inline">
+                  {engine === 'yolo-oiv7' ? 'Cargando YOLOv8s…' : 'Cargando MediaPipe…'}
+                </span>
+                <span className="sm:hidden">IA…</span>
+              </span>
+            )}
+            {modelStatus === 'ready' && (
+              <button
+                type="button"
+                onClick={() => setShowControls(true)}
+                className="hidden sm:inline-flex min-h-11 items-center gap-2 px-3.5 rounded-2xl bg-slate-950/75 border border-white/15 text-white text-xs font-bold backdrop-blur-md hover:bg-slate-900/90 transition"
+                title="Cambiar escena o motor de IA"
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>{activeSceneMeta.emoji}</span>
+                <span>{activeSceneMeta.label.split(' ')[0]}</span>
+              </button>
+            )}
+            {modelStatus === 'error' && (
+              <button
+                type="button"
+                onClick={retry}
+                className="min-h-11 inline-flex items-center gap-1.5 px-3.5 rounded-2xl bg-red-500 text-white text-xs font-extrabold shadow-lg"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Reintentar
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={showControls}
+              onClick={() => setShowControls(true)}
+              className="w-12 h-12 rounded-2xl bg-slate-950/75 hover:bg-slate-900/90 border border-white/20 text-white backdrop-blur-md shadow-lg inline-flex items-center justify-center transition active:scale-95"
+              title="Ajustes del escáner (escena, motor, etiquetas)"
+              aria-label="Abrir ajustes del escáner"
+            >
+              <SlidersHorizontal className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
         {/* Camera Error / Loading Fallback */}
         {inputMode === 'camera' && !cameraActive && !isFrozen && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950/90">
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950/92">
             {cameraError ? (
               <>
-                <CameraOff className="w-12 h-12 text-slate-500 mb-3" />
-                <p className="text-sm text-slate-300 max-w-md mb-4">{cameraError}</p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="w-16 h-16 rounded-3xl bg-red-500/15 border-2 border-red-500/30 flex items-center justify-center mb-4">
+                  <CameraOff className="w-8 h-8 text-red-400" />
+                </div>
+                <p className="text-sm sm:text-base text-slate-200 max-w-md mb-5 leading-relaxed">
+                  {cameraError}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => startCamera()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium transition"
+                    className="min-h-13 inline-flex items-center gap-2 px-5 rounded-2xl btn-3d btn-3d-surface text-sm font-extrabold"
                   >
-                    <RefreshCw className="w-4 h-4" />
-                    Try Camera Again
+                    <RefreshCw className="w-5 h-5" />
+                    Reintentar cámara
                   </button>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition"
+                    className="min-h-13 inline-flex items-center gap-2 px-5 rounded-2xl btn-3d btn-3d-cobalt text-sm font-extrabold"
                   >
-                    <Upload className="w-4 h-4" />
-                    Upload Photo Instead
+                    <Upload className="w-5 h-5" />
+                    Subir una foto
                   </button>
                 </div>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-2 text-slate-400">
-                <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
-                <span className="text-sm">Starting camera…</span>
+              <div className="flex flex-col items-center gap-3 text-slate-300">
+                <Loader2 className="w-10 h-10 animate-spin text-cyan-400" />
+                <span className="text-base font-bold font-display">Iniciando cámara…</span>
               </div>
             )}
           </div>
         )}
 
         {inputMode === 'upload' && !uploadedImageUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-            <Upload className="w-12 h-12 text-slate-500 mb-3" />
-            <p className="text-base font-medium text-slate-200 mb-1">
-              Detect objects from any photo
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-slate-900 to-slate-950">
+            <div className="w-20 h-20 rounded-3xl bg-blue-500/20 border-2 border-blue-400/40 flex items-center justify-center mb-4">
+              <Upload className="w-10 h-10 text-blue-400" />
+            </div>
+            <p className="text-xl font-black font-display text-white mb-1.5">
+              Detecta objetos desde cualquier foto
             </p>
-            <p className="text-xs text-slate-400 mb-4 max-w-sm">
-              Choose a photo from your device to detect 600+ everyday objects with YOLOv8 Open Images V7.
+            <p className="text-sm text-slate-300 mb-6 max-w-sm">
+              Elige una imagen de tu galería para reconocer más de 600 objetos y guardar su palabra en inglés.
             </p>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition"
+              className="min-h-14 inline-flex items-center gap-2.5 px-7 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-base shadow-lg"
             >
-              <Upload className="w-4 h-4" />
-              Choose Photo
+              <Upload className="w-5 h-5" />
+              Elegir foto
             </button>
           </div>
         )}
@@ -1177,8 +1131,8 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
               height: `${mediaLayout.renderHeight}px`,
             }}
             className="absolute z-10 cursor-crosshair touch-none"
-            aria-label="Drag to draw a custom box around any object"
-            title="Drag a box around any object to identify it with MobileCLIP"
+            aria-label="Arrastra para dibujar una caja alrededor de cualquier objeto"
+            title="Arrastra una caja sobre cualquier objeto para identificarlo con MobileCLIP"
           >
             {dragBox && (
               <div
@@ -1188,10 +1142,10 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                   width: `${Math.abs(dragBox.currentX - dragBox.startX)}px`,
                   height: `${Math.abs(dragBox.currentY - dragBox.startY)}px`,
                 }}
-                className="absolute border-2 border-dashed border-emerald-400 bg-emerald-400/15 rounded-lg pointer-events-none shadow-lg"
+                className="absolute border-[3px] border-dashed border-emerald-400 bg-emerald-400/20 rounded-xl pointer-events-none shadow-lg"
               >
-                <span className="absolute -top-6 left-0 px-2 py-0.5 rounded bg-emerald-500 text-slate-950 text-[11px] font-bold whitespace-nowrap shadow">
-                  Release to identify (CLIP)
+                <span className="absolute -top-8 left-0 px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-xs font-extrabold whitespace-nowrap shadow">
+                  Suelta para identificar (CLIP)
                 </span>
               </div>
             )}
@@ -1226,35 +1180,35 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                       height: `${height}px`,
                       borderColor: color,
                     }}
-                    className="absolute pointer-events-auto border-2 rounded-lg transition hover:bg-white/10 focus:outline-none group cursor-pointer"
+                    className="absolute pointer-events-auto border-[3px] rounded-xl transition hover:bg-white/15 focus:outline-none group cursor-pointer"
                     title={
                       boxesOnlyMode
-                        ? `Tap box #${index + 1} to identify with MobileCLIP`
-                        : `Tap to refine & save "${dict.word}"`
+                        ? `Toca la caja #${index + 1} para identificar con MobileCLIP`
+                        : `Toca para revisar y guardar "${dict.word}"`
                     }
                   >
                     <span
                       style={{ backgroundColor: color }}
-                      className="absolute -top-7 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold text-white shadow whitespace-nowrap"
+                      className="absolute -top-8 left-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-white shadow-md whitespace-nowrap"
                     >
                       {boxesOnlyMode ? (
                         <>
                           <span>#{index + 1}</span>
-                          <span className="opacity-90 font-normal hidden sm:inline">
-                            · Tap to identify
+                          <span className="opacity-95 font-semibold hidden sm:inline">
+                            · Toca para identificar
                           </span>
-                          <Crosshair className="w-3 h-3 ml-0.5" />
+                          <Crosshair className="w-3.5 h-3.5" />
                         </>
                       ) : (
                         <>
                           <span>{dict.word}</span>
                           {dict.spanish && (
-                            <span className="opacity-85 font-normal hidden sm:inline">
+                            <span className="opacity-90 font-normal hidden sm:inline">
                               · {dict.spanish.split('/')[0].trim()}
                             </span>
                           )}
-                          <span className="opacity-80">{Math.round(obj.score * 100)}%</span>
-                          <Plus className="w-3.5 h-3.5 ml-0.5" />
+                          <span className="opacity-85">{Math.round(obj.score * 100)}%</span>
+                          <Plus className="w-3.5 h-3.5" />
                         </>
                       )}
                     </span>
@@ -1266,24 +1220,25 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
 
         {/* Scanning / Refining Indicator */}
         {(isScanningPhoto || isIdentifying) && (
-          <div className="absolute top-3 right-3 z-30 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/85 text-indigo-300 text-xs font-medium backdrop-blur">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            {isIdentifying ? 'Refining with MobileCLIP…' : 'Detecting objects…'}
+          <div className="absolute top-16 right-3 z-30 inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-950/90 border border-cyan-400/40 text-cyan-200 text-xs font-bold backdrop-blur-md shadow-lg">
+            <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+            {isIdentifying ? 'Identificando con MobileCLIP…' : 'Detectando objetos…'}
           </div>
         )}
 
         {/* Frozen Badge */}
         {isFrozen && inputMode === 'camera' && (
-          <div className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-bold shadow">
-            <Pause className="w-3.5 h-3.5" />
-            FRAME FROZEN — Tap a box or drag to select any object
+          <div className="absolute top-16 left-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-2xl bg-amber-400 text-amber-950 text-xs font-black shadow-lg">
+            <Pause className="w-3.5 h-3.5 fill-amber-950" />
+            CONGELADO · Toca una caja o arrastra
           </div>
         )}
 
-        {/* Camera / Photo Action Controls */}
-        <div className="absolute bottom-3 inset-x-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        {/* Thumb-Zone Native Camera Controls (Bottom of Viewfinder) */}
+        <div className="absolute bottom-3.5 inset-x-3.5 z-30 flex items-center justify-between gap-2.5 pointer-events-none">
           {inputMode === 'camera' && cameraActive ? (
             <>
+              {/* Flip Camera (>= 52x52px) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1301,156 +1256,155 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                   setSelectedDeviceId('');
                   setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
                 }}
-                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-900 text-white text-xs font-medium border border-slate-700/80 backdrop-blur transition"
-                title={cameras.length > 1 ? 'Switch to next camera' : 'Flip front/back camera'}
+                className="pointer-events-auto w-13 h-13 sm:w-auto sm:px-4 rounded-2xl bg-slate-950/80 hover:bg-slate-900 text-white border border-white/20 backdrop-blur-md shadow-lg inline-flex items-center justify-center gap-2 font-display font-extrabold text-sm transition active:scale-95"
+                title={cameras.length > 1 ? 'Cambiar a siguiente cámara' : 'Voltear cámara'}
+                aria-label="Voltear cámara"
               >
-                <SwitchCamera className="w-4 h-4" />
-                Flip
+                <SwitchCamera className="w-6 h-6" />
+                <span className="hidden sm:inline">Voltear</span>
               </button>
 
-              <div className="flex items-center gap-2 pointer-events-auto">
-                <button
-                  type="button"
-                  disabled={!canIdentifyCenter || isIdentifying}
-                  onClick={handleIdentifyCenter}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg backdrop-blur transition disabled:opacity-50"
-                  title="Identify the centered object using MobileCLIP zero-shot AI"
-                >
-                  <Crosshair className="w-4 h-4" />
-                  Identify Center (CLIP)
-                </button>
+              {/* Hero Shutter Button: Congelar / Reanudar (>= 56px height) */}
+              <button
+                type="button"
+                onClick={handleToggleFreeze}
+                className={`pointer-events-auto min-h-14 px-6 rounded-full font-display font-black text-sm sm:text-base shadow-xl inline-flex items-center justify-center gap-2 btn-3d ${
+                  isFrozen ? 'btn-3d-jungle' : 'btn-3d-coral'
+                }`}
+              >
+                {isFrozen ? (
+                  <>
+                    <Play className="w-5 h-5 fill-current" />
+                    Reanudar
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-5 h-5 fill-current" />
+                    Congelar
+                  </>
+                )}
+              </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleFreeze}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-lg backdrop-blur transition ${
-                    isFrozen
-                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      : 'bg-white text-slate-950 hover:bg-slate-200'
-                  }`}
-                >
-                  {isFrozen ? (
-                    <>
-                      <Play className="w-4 h-4" />
-                      Resume
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="w-4 h-4" />
-                      Freeze
-                    </>
-                  )}
-                </button>
-              </div>
-            </>
-          ) : inputMode === 'upload' && uploadedImageUrl ? (
-            <div className="ml-auto flex items-center gap-2 pointer-events-auto">
+              {/* Identify Center CLIP (>= 52px height) */}
               <button
                 type="button"
                 disabled={!canIdentifyCenter || isIdentifying}
                 onClick={handleIdentifyCenter}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg transition disabled:opacity-50"
+                className="pointer-events-auto min-h-13 px-4 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-xs sm:text-sm shadow-xl inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                title="Identificar el objeto del centro con MobileCLIP"
               >
-                <Crosshair className="w-4 h-4" />
-                Identify Whole Photo (CLIP)
+                <Crosshair className="w-5 h-5 shrink-0" />
+                <span className="hidden sm:inline">Identificar centro</span>
+                <span className="sm:hidden">Centro</span>
               </button>
+            </>
+          ) : inputMode === 'upload' && uploadedImageUrl ? (
+            <div className="w-full flex items-center justify-between gap-2.5 pointer-events-auto">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-white text-xs font-medium border border-slate-700 backdrop-blur transition"
+                className="min-h-13 inline-flex items-center gap-2 px-4 rounded-2xl bg-slate-950/85 hover:bg-slate-900 text-white text-sm font-extrabold font-display border border-white/20 backdrop-blur-md shadow-lg transition active:scale-95"
               >
-                <Upload className="w-4 h-4" />
-                Another Photo
+                <Upload className="w-5 h-5" />
+                Otra foto
+              </button>
+              <button
+                type="button"
+                disabled={!canIdentifyCenter || isIdentifying}
+                onClick={handleIdentifyCenter}
+                className="flex-1 sm:flex-none min-h-13 inline-flex items-center justify-center gap-2 px-5 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-sm shadow-xl disabled:opacity-50"
+              >
+                <Crosshair className="w-5 h-5" />
+                Identificar foto (CLIP)
               </button>
             </div>
           ) : null}
         </div>
       </div>
 
-      {/* Detected Objects Quick-Tap Bar */}
-      <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
-        <div className="flex items-center justify-between mb-2.5 flex-wrap gap-1">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+      {/* Detected Objects Quick-Tap Tray (Thumb-Friendly Chips) */}
+      <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-slate-200 dark:border-[#22314D] p-4 shadow-sm">
+        <div className="flex items-center justify-between mb-3 flex-wrap gap-1.5">
+          <h3 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
             {boxesOnlyMode
-              ? `Detected Boxes (${detections.length}) — Tap to Identify with CLIP`
-              : `Detected Objects (${detections.length}) — Tap to Refine & Save`}
+              ? `Objetos detectados (${detections.length}) · Toca para identificar`
+              : `Objetos detectados (${detections.length}) · Toca para guardar`}
           </h3>
-          <span className="text-xs text-slate-500">
-            Object not listed? Center it & tap <strong>Identify Center (CLIP)</strong>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            ¿No aparece? Céntralo y toca <strong>Centro</strong>
           </span>
         </div>
 
         {detections.length === 0 ? (
           <div className="space-y-2.5">
             {modelStatus === 'ready' && rawHint ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1220]/80 border-2 border-slate-200 dark:border-[#22314D] text-sm">
                 <div className="flex items-center gap-2 flex-wrap">
                   {boxesOnlyMode ? (
-                    <span className="text-slate-300">
-                      Low-confidence box spotted — tap to identify with MobileCLIP
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      Caja detectada con baja confianza — tócala para identificar con MobileCLIP
                     </span>
                   ) : (
                     <>
-                      <span className="text-slate-400">Closest raw match:</span>
-                      <span className="font-semibold text-white">
+                      <span className="text-slate-500 dark:text-slate-400">Coincidencia cercana:</span>
+                      <span className="font-extrabold text-slate-900 dark:text-white">
                         {lookupDictionaryEntry(rawHint.label).word}
                       </span>
                       {lookupDictionaryEntry(rawHint.label).spanish && (
-                        <span className="text-indigo-300">
+                        <span className="font-semibold text-blue-600 dark:text-blue-400">
                           ({lookupDictionaryEntry(rawHint.label).spanish.split('/')[0].trim()})
                         </span>
                       )}
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">
+                      <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold">
                         {Math.round(rawHint.score * 100)}%
                       </span>
-                      <span className="text-slate-500">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {rawHint.reason === 'below-threshold'
-                          ? `— below ${Math.round(minConfidence * 100)}% threshold`
+                          ? `· debajo de ${Math.round(minConfidence * 100)}%`
                           : rawHint.reason === 'filtered-broad'
-                            ? '— hidden by broad-label filter'
-                            : '— confirming… hold steady'}
+                            ? '· oculta por filtro general'
+                            : '· confirmando… mantén firme'}
                       </span>
                     </>
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSelectDetection({
-                        id: `raw-${rawHint.label}`,
-                        label: rawHint.label,
-                        score: rawHint.score,
-                        bbox: rawHint.bbox,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white font-semibold transition"
-                  >
-                    {boxesOnlyMode ? (
-                      <>
-                        <Crosshair className="w-3.5 h-3.5" />
-                        Identify box
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-3.5 h-3.5" />
-                        Use anyway
-                      </>
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSelectDetection({
+                      id: `raw-${rawHint.label}`,
+                      label: rawHint.label,
+                      score: rawHint.score,
+                      bbox: rawHint.bbox,
+                    })
+                  }
+                  className="min-h-12 inline-flex items-center gap-2 px-4 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-sm"
+                >
+                  {boxesOnlyMode ? (
+                    <>
+                      <Crosshair className="w-4 h-4" />
+                      Identificar caja
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" />
+                      Usar igual
+                    </>
+                  )}
+                </button>
               </div>
             ) : (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                 {modelStatus !== 'ready'
-                  ? 'Loading YOLOv8s Open Images (601 classes)…'
-                  : 'No objects seen yet. Move back slightly in good lighting, or center an item in the dashed box and tap "Identify Center (CLIP)".'}
+                  ? 'Cargando detector YOLOv8s Open Images (601 clases)…'
+                  : 'Aún no se ven objetos. Aléjate un poco con buena luz, o centra un objeto en el recuadro y toca "Centro".'}
               </p>
             )}
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             {detections.map((obj, idx) => {
               const dict = lookupDictionaryEntry(obj.label);
               const color = BOX_COLORS[idx % BOX_COLORS.length];
@@ -1459,30 +1413,36 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
                   key={obj.id}
                   type="button"
                   onClick={() => handleSelectDetection(obj)}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-sm transition group"
+                  className="min-h-12 inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl btn-3d btn-3d-surface text-sm font-bold group"
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    className="w-3.5 h-3.5 rounded-full shrink-0 ring-2 ring-white dark:ring-slate-900"
                     style={{ backgroundColor: color }}
                   />
                   {boxesOnlyMode ? (
                     <>
-                      <span className="font-semibold text-white">Object #{idx + 1}</span>
-                      <span className="text-xs text-indigo-300">Tap to identify</span>
-                      <Crosshair className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition" />
+                      <span className="font-extrabold text-slate-900 dark:text-white">
+                        Objeto #{idx + 1}
+                      </span>
+                      <span className="text-xs font-bold text-cyan-700 dark:text-cyan-400">
+                        Identificar
+                      </span>
+                      <Crosshair className="w-4 h-4 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition" />
                     </>
                   ) : (
                     <>
-                      <span className="font-semibold text-white">{dict.word}</span>
+                      <span className="font-extrabold text-slate-900 dark:text-white">
+                        {dict.word}
+                      </span>
                       {dict.spanish && (
-                        <span className="text-xs text-indigo-300">
+                        <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
                           ({dict.spanish.split('/')[0].trim()})
                         </span>
                       )}
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {Math.round(obj.score * 100)}%
                       </span>
-                      <Plus className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition" />
+                      <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition" />
                     </>
                   )}
                 </button>
@@ -1492,10 +1452,204 @@ export function CameraScanner({ onWordSaved }: CameraScannerProps) {
         )}
       </div>
 
+      {/* Scanner Settings Bottom Sheet */}
+      {showControls && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajustes del escáner"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowControls(false);
+          }}
+        >
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131D31] border-t-2 sm:border-2 border-slate-200 dark:border-[#22314D] shadow-2xl max-h-[88vh] flex flex-col overflow-hidden animate-sheet-up">
+            {/* Drag Handle */}
+            <div className="sm:hidden flex justify-center pt-3 pb-1 shrink-0">
+              <span className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
+            </div>
+
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3 border-b-2 border-slate-100 dark:border-[#1E2C47] shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 flex items-center justify-center">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </div>
+                <h2 className="text-lg sm:text-xl font-black font-display text-slate-900 dark:text-white">
+                  Ajustes del Escáner
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowControls(false)}
+                className="w-12 h-12 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                aria-label="Cerrar ajustes"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            {/* Sheet Body */}
+            <div className="overflow-y-auto flex-1 p-5 space-y-5">
+              {/* 1. Scene / Room Pack for MobileCLIP */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Escena o habitación (Vocabulario MobileCLIP)
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {SCENE_OPTIONS.map((opt) => {
+                    const active = sceneContext === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setSceneContext(opt.value)}
+                        className={`min-h-12 px-3.5 py-2.5 rounded-2xl border-2 text-left text-sm font-bold inline-flex items-center gap-2 transition active:scale-95 ${
+                          active
+                            ? 'bg-blue-50 dark:bg-blue-500/20 border-blue-500 text-blue-800 dark:text-blue-200 shadow-sm'
+                            : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300 hover:border-blue-300'
+                        }`}
+                      >
+                        <span className="text-base">{opt.emoji}</span>
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Boxes Only vs Live Labels */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Visualización en el visor
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    aria-pressed={boxesOnlyMode}
+                    onClick={() => {
+                      trackerRef.current.reset();
+                      setBoxesOnlyMode(true);
+                    }}
+                    className={`min-h-14 p-3.5 rounded-2xl border-2 text-left transition active:scale-95 ${
+                      boxesOnlyMode
+                        ? 'bg-cyan-50 dark:bg-cyan-500/20 border-cyan-500 text-cyan-900 dark:text-cyan-200'
+                        : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-extrabold text-sm">
+                      <EyeOff className="w-4 h-4 shrink-0" />
+                      Solo cajas
+                    </div>
+                    <p className="text-xs opacity-80 mt-1">
+                      Identifica con MobileCLIP al tocar
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={!boxesOnlyMode}
+                    onClick={() => {
+                      trackerRef.current.reset();
+                      setBoxesOnlyMode(false);
+                    }}
+                    className={`min-h-14 p-3.5 rounded-2xl border-2 text-left transition active:scale-95 ${
+                      !boxesOnlyMode
+                        ? 'bg-cyan-50 dark:bg-cyan-500/20 border-cyan-500 text-cyan-900 dark:text-cyan-200'
+                        : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-extrabold text-sm">
+                      <Eye className="w-4 h-4 shrink-0" />
+                      Etiquetas en vivo
+                    </div>
+                    <p className="text-xs opacity-80 mt-1">
+                      Muestra nombres del detector
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Detection Model Engine */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Motor de detección IA
+                  </p>
+                  {modelStatus === 'ready' && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-extrabold">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      {engine === 'yolo-oiv7'
+                        ? modelBackend === 'webgpu'
+                          ? 'WebGPU activo'
+                          : 'WASM activo'
+                        : 'MediaPipe listo'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (engine === 'yolo-oiv7') return;
+                      setEngine('yolo-oiv7' as DetectorEngine);
+                      setDetections([]);
+                      setRawHint(null);
+                      trackerRef.current.reset();
+                      frozenLiveTracksRef.current = [];
+                    }}
+                    className={`min-h-14 p-3.5 rounded-2xl border-2 text-left transition active:scale-95 ${
+                      engine === 'yolo-oiv7'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="font-extrabold text-sm">YOLOv8s Open Images</div>
+                    <p className="text-xs opacity-80 mt-0.5">601 objetos · Mayor precisión</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (engine === 'mediapipe') return;
+                      setEngine('mediapipe' as DetectorEngine);
+                      setDetections([]);
+                      setRawHint(null);
+                      trackerRef.current.reset();
+                      frozenLiveTracksRef.current = [];
+                    }}
+                    className={`min-h-14 p-3.5 rounded-2xl border-2 text-left transition active:scale-95 ${
+                      engine === 'mediapipe'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="font-extrabold text-sm">MediaPipe Rápido</div>
+                    <p className="text-xs opacity-80 mt-0.5">80 objetos · Más ligero</p>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Sticky Done Button */}
+            <div className="px-5 py-3.5 pb-safe border-t-2 border-slate-100 dark:border-[#1E2C47] shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowControls(false)}
+                className="w-full min-h-13 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-base"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Saved Toast Notification */}
       {toast && (
-        <div className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm shadow-xl">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-40 inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-emerald-950 font-display font-extrabold text-sm shadow-2xl animate-pop-in">
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
           {toast}
         </div>
       )}

@@ -2,14 +2,18 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   Camera,
+  Check,
   Download,
   GraduationCap,
+  LayoutGrid,
+  List,
   Pencil,
   Plus,
   Search,
   Sparkles,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import { CATEGORIES, lookupDictionaryEntry } from '../data/cocoDictionary';
 import {
@@ -18,6 +22,7 @@ import {
   exportVocabularyToCsv,
 } from '../db/database';
 import type { MasteryStatus, VocabularyItem } from '../types/vocab';
+import { getCategoryLabelEs, MASTERY_LABELS_ES } from '../utils/labelsEs';
 import { speakEnglish } from '../utils/speech';
 import { EditWordModal } from './EditWordModal';
 import { QuickSaveModal, type QuickSaveDraft } from './QuickSaveModal';
@@ -30,40 +35,61 @@ interface VocabularyTableProps {
 
 type StatusFilter = 'all' | 'due' | MasteryStatus;
 type SortOption = 'newest' | 'word-asc' | 'spanish-asc' | 'due-soon' | 'mastery';
+type ViewMode = 'cards' | 'list';
 
 const STATUS_BADGE: Record<MasteryStatus, { label: string; className: string }> = {
   new: {
-    label: 'New',
-    className: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    label: MASTERY_LABELS_ES.new,
+    className:
+      'bg-cyan-100 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border-cyan-300 dark:border-cyan-500/35',
   },
   learning: {
-    label: 'Learning',
-    className: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    label: MASTERY_LABELS_ES.learning,
+    className:
+      'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/35',
   },
   review: {
-    label: 'Review',
-    className: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    label: MASTERY_LABELS_ES.review,
+    className:
+      'bg-blue-100 dark:bg-blue-500/15 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-500/35',
   },
   mastered: {
-    label: 'Mastered',
-    className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    label: MASTERY_LABELS_ES.mastered,
+    className:
+      'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/35',
   },
 };
+
+const AVATAR_GRADIENTS = [
+  'from-blue-500 to-cyan-500',
+  'from-emerald-500 to-teal-500',
+  'from-amber-400 to-orange-500',
+  'from-red-500 to-rose-500',
+  'from-cyan-500 to-blue-600',
+];
+
+function getAvatarGradient(word: string): string {
+  let hash = 0;
+  for (let i = 0; i < word.length; i++) {
+    hash = (hash * 31 + word.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+}
 
 function formatNextReview(nextReviewAt: number): { text: string; isDue: boolean } {
   const diffMs = nextReviewAt - Date.now();
   if (diffMs <= 0) {
-    return { text: 'Due now', isDue: true };
+    return { text: 'Para hoy', isDue: true };
   }
   const diffHours = Math.round(diffMs / (1000 * 60 * 60));
   if (diffHours < 1) {
-    return { text: 'In < 1h', isDue: false };
+    return { text: 'En < 1h', isDue: false };
   }
   if (diffHours < 24) {
-    return { text: `In ${diffHours}h`, isDue: false };
+    return { text: `En ${diffHours}h`, isDue: false };
   }
   const diffDays = Math.round(diffHours / 24);
-  return { text: `In ${diffDays}d`, isDue: false };
+  return { text: `En ${diffDays}d`, isDue: false };
 }
 
 export function VocabularyTable({
@@ -75,6 +101,7 @@ export function VocabularyTable({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [viewMode, setViewMode] = useState<ViewMode>('cards');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [editingItem, setEditingItem] = useState<VocabularyItem | null>(null);
   const [manualDraft, setManualDraft] = useState<QuickSaveDraft | null>(null);
@@ -119,7 +146,7 @@ export function VocabularyTable({
         case 'due-soon':
           return a.nextReviewAt - b.nextReviewAt;
         case 'mastery':
-          return masteryOrder[a.masteryStatus] - masteryOrder[b.masteryStatus];
+          return masteryOrder[b.masteryStatus] - masteryOrder[a.masteryStatus];
         case 'newest':
         default:
           return b.createdAt - a.createdAt;
@@ -132,38 +159,38 @@ export function VocabularyTable({
 
   const toggleSelectAllVisible = () => {
     if (allVisibleSelected) {
-      const next = new Set(selectedIds);
-      filteredItems.forEach((item) => next.delete(item.id));
-      setSelectedIds(next);
+      setSelectedIds(new Set());
     } else {
-      const next = new Set(selectedIds);
-      filteredItems.forEach((item) => next.add(item.id));
-      setSelectedIds(next);
+      setSelectedIds(new Set(filteredItems.map((i) => i.id)));
     }
   };
 
   const toggleRow = (id: string) => {
-    const next = new Set(selectedIds);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    setSelectedIds(next);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
-    const ids = Array.from(selectedIds);
-    await deleteVocabularyItems(ids);
+    const confirmed = window.confirm(
+      `¿Eliminar ${selectedIds.size} ${selectedIds.size === 1 ? 'palabra' : 'palabras'} de tu lista?`
+    );
+    if (!confirmed) return;
+    await deleteVocabularyItems(Array.from(selectedIds));
     setSelectedIds(new Set());
   };
 
-  const handleDeleteSingle = async (id: string) => {
-    await deleteVocabularyItems([id]);
+  const handleDeleteSingle = async (item: VocabularyItem) => {
+    const confirmed = window.confirm(`¿Eliminar "${item.word}" de tu lista?`);
+    if (!confirmed) return;
+    await deleteVocabularyItems([item.id]);
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      next.delete(id);
+      next.delete(item.id);
       return next;
     });
   };
@@ -205,82 +232,66 @@ export function VocabularyTable({
   const dueCount = items.filter((i) => i.nextReviewAt <= Date.now()).length;
   const masteredCount = items.filter((i) => i.masteryStatus === 'mastered').length;
 
+  const statusChips: { value: StatusFilter; label: string; count?: number }[] = [
+    { value: 'all', label: 'Todas', count: items.length },
+    { value: 'due', label: 'Para hoy', count: dueCount },
+    { value: 'new', label: 'Nuevas' },
+    { value: 'learning', label: 'Aprendiendo' },
+    { value: 'review', label: 'Repaso' },
+    { value: 'mastered', label: 'Dominadas', count: masteredCount },
+  ];
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Summary Strip */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3">
-          <p className="text-xs text-slate-400">Saved Words</p>
-          <p className="text-2xl font-bold text-white mt-0.5">{items.length}</p>
+      {/* Guacamaya Roja Colorful Summary Strip */}
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-blue-200 dark:border-blue-500/30 p-3.5 sm:p-4 shadow-sm">
+          <p className="text-xs font-extrabold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+            Guardadas
+          </p>
+          <p className="text-2xl sm:text-3xl font-black font-display text-slate-900 dark:text-white mt-0.5">
+            {items.length}
+          </p>
         </div>
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3">
-          <p className="text-xs text-slate-400">Due for Review</p>
-          <p className="text-2xl font-bold text-amber-400 mt-0.5">{dueCount}</p>
+
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-amber-200 dark:border-amber-500/30 p-3.5 sm:p-4 shadow-sm">
+          <p className="text-xs font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+            Para hoy
+          </p>
+          <p className="text-2xl sm:text-3xl font-black font-display text-amber-600 dark:text-amber-400 mt-0.5">
+            {dueCount}
+          </p>
         </div>
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3">
-          <p className="text-xs text-slate-400">Mastered</p>
-          <p className="text-2xl font-bold text-emerald-400 mt-0.5">{masteredCount}</p>
+
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-emerald-200 dark:border-emerald-500/30 p-3.5 sm:p-4 shadow-sm">
+          <p className="text-xs font-extrabold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+            Dominadas
+          </p>
+          <p className="text-2xl sm:text-3xl font-black font-display text-emerald-600 dark:text-emerald-400 mt-0.5">
+            {masteredCount}
+          </p>
         </div>
       </div>
 
-      {/* Controls Bar */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search English or Spanish words…"
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            aria-label="Filter by mastery status"
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
+      {/* Primary Practice CTA + Quick Actions */}
+      {items.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              onStartPractice(selectedIds.size > 0 ? Array.from(selectedIds) : undefined)
+            }
+            className="flex-1 min-h-14 px-5 rounded-2xl btn-3d btn-3d-jungle font-display font-black text-base inline-flex items-center justify-center gap-2.5 shadow-md shadow-emerald-600/20"
           >
-            <option value="all">All Status</option>
-            <option value="due">Due Now ({dueCount})</option>
-            <option value="new">New</option>
-            <option value="learning">Learning</option>
-            <option value="review">Review</option>
-            <option value="mastered">Mastered</option>
-          </select>
+            <GraduationCap className="w-6 h-6" />
+            {selectedIds.size > 0
+              ? `Practicar seleccionadas (${selectedIds.size})`
+              : dueCount > 0
+                ? `Practicar pendientes (${dueCount})`
+                : `Practicar todas (${items.length})`}
+          </button>
 
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter by category"
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
-          >
-            {CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'All' ? 'All Categories' : cat}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortOption)}
-            aria-label="Sort vocabulary table"
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
-          >
-            <option value="newest">Sort: Newest</option>
-            <option value="word-asc">Sort: English A–Z</option>
-            <option value="spanish-asc">Sort: Spanish A–Z</option>
-            <option value="due-soon">Sort: Due Soonest</option>
-            <option value="mastery">Sort: Mastery</option>
-          </select>
-        </div>
-
-        {/* Action Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
             <button
               type="button"
               onClick={() =>
@@ -291,238 +302,436 @@ export function VocabularyTable({
                   source: 'manual',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+              className="min-h-14 px-4 rounded-2xl btn-3d btn-3d-cobalt font-display font-extrabold text-sm inline-flex items-center justify-center gap-2"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Add Word Manually
+              <Plus className="w-5 h-5" />
+              Añadir
             </button>
 
             <button
               type="button"
               onClick={handleExportCsv}
               disabled={filteredItems.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition disabled:opacity-40"
+              className="min-h-14 px-4 rounded-2xl btn-3d btn-3d-surface font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-40"
             >
-              <Download className="w-3.5 h-3.5" />
-              {selectedIds.size > 0 ? `Export Selected CSV (${selectedIds.size})` : 'Export CSV'}
+              <Download className="w-5 h-5" />
+              CSV
             </button>
           </div>
+        </div>
+      )}
 
-          {selectedIds.size > 0 ? (
-            <div className="flex items-center gap-2">
+      {/* Search, Horizontal Status Chips, Category/Sort & View Toggle */}
+      {items.length > 0 && (
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-slate-200 dark:border-[#22314D] p-3.5 sm:p-4 space-y-3 shadow-sm">
+          {/* Search Input (>= 48px height) */}
+          <div className="relative">
+            <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar palabra en inglés o español…"
+              className="w-full min-h-12 pl-11 pr-12 rounded-2xl bg-slate-50 dark:bg-[#0B1220] border-2 border-slate-200 dark:border-[#22314D] text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 transition"
+            />
+            {search && (
               <button
                 type="button"
-                onClick={() => onStartPractice(Array.from(selectedIds))}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition"
+                onClick={() => setSearch('')}
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white absolute right-1.5 top-1/2 -translate-y-1/2"
+                aria-label="Limpiar búsqueda"
               >
-                <GraduationCap className="w-4 h-4" />
-                Practice Selected ({selectedIds.size})
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+
+          {/* Scrollable Status Chips (Thumb-Friendly >= 44px) */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {statusChips.map((chip) => {
+              const active = statusFilter === chip.value;
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => setStatusFilter(chip.value)}
+                  className={`min-h-11 shrink-0 px-4 rounded-2xl text-sm font-extrabold font-display border-2 inline-flex items-center gap-1.5 transition active:scale-95 ${
+                    active
+                      ? 'bg-blue-600 border-blue-700 text-white shadow-sm'
+                      : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  <span>{chip.label}</span>
+                  {chip.count !== undefined && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-black ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {chip.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Secondary Row: Category + Sort + Cards/List Switch */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filtrar por categoría"
+              className="flex-1 min-w-[140px] min-h-12 px-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1220] border-2 border-slate-200 dark:border-[#22314D] text-sm font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-500"
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {getCategoryLabelEs(cat)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              aria-label="Ordenar palabras"
+              className="flex-1 min-w-[140px] min-h-12 px-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1220] border-2 border-slate-200 dark:border-[#22314D] text-sm font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-500"
+            >
+              <option value="newest">Más recientes</option>
+              <option value="due-soon">Pendientes primero</option>
+              <option value="word-asc">Inglés A–Z</option>
+              <option value="spanish-asc">Español A–Z</option>
+              <option value="mastery">Nivel de dominio</option>
+            </select>
+
+            {/* Cards vs Compact List Toggle (>= 48px height) */}
+            <div className="inline-flex rounded-2xl bg-slate-100 dark:bg-[#0B1220] border-2 border-slate-200 dark:border-[#22314D] p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`min-h-11 min-w-11 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-[#1E2C47] text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+                aria-label="Vista en tarjetas"
+                title="Vista en tarjetas"
+              >
+                <LayoutGrid className="w-5 h-5" />
+                <span className="hidden sm:inline">Tarjetas</span>
               </button>
               <button
                 type="button"
-                onClick={handleBulkDelete}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium transition"
+                onClick={() => setViewMode('list')}
+                className={`min-h-11 min-w-11 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-[#1E2C47] text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+                aria-label="Vista en lista compacta"
+                title="Vista en lista compacta"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete ({selectedIds.size})
+                <List className="w-5 h-5" />
+                <span className="hidden sm:inline">Lista</span>
               </button>
             </div>
-          ) : (
-            items.length > 0 && (
+          </div>
+
+          {/* Selection Helper Bar */}
+          {selectedIds.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t-2 border-slate-100 dark:border-[#1E2C47]">
               <button
                 type="button"
-                onClick={() => onStartPractice()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition"
+                onClick={toggleSelectAllVisible}
+                className="min-h-11 px-3.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 text-xs font-extrabold"
               >
-                <GraduationCap className="w-4 h-4" />
-                Practice All Due ({dueCount || items.length})
+                {allVisibleSelected
+                  ? 'Deseleccionar todo'
+                  : `Seleccionar visibles (${filteredItems.length})`}
               </button>
-            )
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="min-h-11 px-4 rounded-xl bg-red-50 dark:bg-red-500/15 border-2 border-red-200 dark:border-red-500/35 text-red-600 dark:text-red-300 text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Eliminar ({selectedIds.size})
+                </button>
+              </div>
+            </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* Empty State */}
       {items.length === 0 ? (
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-10 text-center flex flex-col items-center">
-          <BookOpen className="w-12 h-12 text-indigo-400 mb-3" />
-          <h3 className="text-lg font-semibold text-white mb-1">
-            Your Vocabulary Table is Empty
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-slate-200 dark:border-[#22314D] p-8 sm:p-10 text-center flex flex-col items-center shadow-sm">
+          <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-blue-500 to-cyan-500 text-white flex items-center justify-center shadow-lg shadow-blue-500/20 mb-4">
+            <BookOpen className="w-10 h-10" />
+          </div>
+          <h3 className="text-2xl font-black font-display text-slate-900 dark:text-white mb-2">
+            Tu colección está vacía
           </h3>
-          <p className="text-sm text-slate-400 max-w-md mb-6">
-            Scan objects around you with your camera to automatically capture their photo, English word, IPA pronunciation, and Spanish translation.
+          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-md mb-6 leading-relaxed">
+            Escanea objetos a tu alrededor con la cámara para guardar automáticamente su foto, palabra en inglés, pronunciación IPA y traducción al español.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto">
             <button
               type="button"
               onClick={onGoToCamera}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition"
+              className="min-h-14 inline-flex items-center justify-center gap-2.5 px-6 rounded-2xl btn-3d btn-3d-coral font-display font-extrabold text-base shadow-md"
             >
-              <Camera className="w-4 h-4" />
-              Open Camera Scanner
+              <Camera className="w-5 h-5" />
+              Abrir Escáner
             </button>
             <button
               type="button"
               onClick={handleLoadStarterWords}
               disabled={seeding}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition disabled:opacity-50"
+              className="min-h-14 inline-flex items-center justify-center gap-2 px-5 rounded-2xl btn-3d btn-3d-surface font-display font-extrabold text-sm disabled:opacity-50"
             >
-              <Sparkles className="w-4 h-4 text-amber-400" />
-              Load 5 Sample Words
+              <Sparkles className="w-5 h-5 text-amber-500" />
+              Cargar 5 palabras de ejemplo
             </button>
           </div>
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-8 text-center text-slate-400 text-sm">
-          No words match your current search or filters.
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-slate-200 dark:border-[#22314D] p-8 text-center text-slate-500 dark:text-slate-400 text-base font-medium">
+          Ninguna palabra coincide con tu búsqueda o filtros actuales.
         </div>
-      ) : (
-        /* Structured Responsive Data Table */
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-lg">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase tracking-wider text-slate-400">
-                  <th className="py-3 pl-4 pr-2 w-10">
-                    <input
-                      type="checkbox"
-                      checked={allVisibleSelected}
-                      onChange={toggleSelectAllVisible}
-                      aria-label="Select all visible rows"
-                      className="rounded border-slate-600 bg-slate-900 accent-indigo-500"
+      ) : viewMode === 'cards' ? (
+        /* VISUAL CARDS VIEW (Thumb-Friendly Default) */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filteredItems.map((item) => {
+            const isSelected = selectedIds.has(item.id);
+            const badge = STATUS_BADGE[item.masteryStatus];
+            const due = formatNextReview(item.nextReviewAt);
+
+            return (
+              <article
+                key={item.id}
+                className={`rounded-3xl bg-white dark:bg-[#131D31] border-2 p-4 flex flex-col justify-between gap-3.5 shadow-sm transition ${
+                  isSelected
+                    ? 'border-blue-500 ring-2 ring-blue-500/20'
+                    : 'border-slate-200 dark:border-[#22314D]'
+                }`}
+              >
+                {/* Top: Photo + Word Info + Select Button */}
+                <div className="flex items-start gap-3.5">
+                  {item.imageDataUrl ? (
+                    <img
+                      src={item.imageDataUrl}
+                      alt={item.word}
+                      className="w-20 h-20 rounded-2xl object-cover border-2 border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 shrink-0 shadow-sm"
                     />
-                  </th>
-                  <th className="py-3 px-2 w-16">Photo</th>
-                  <th className="py-3 px-3">English Word</th>
-                  <th className="py-3 px-3">Spanish (Español)</th>
-                  <th className="py-3 px-3 hidden lg:table-cell">Meaning & Example</th>
-                  <th className="py-3 px-3 hidden sm:table-cell">Category</th>
-                  <th className="py-3 px-3">Mastery / Due</th>
-                  <th className="py-3 pl-2 pr-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 text-sm">
-                {filteredItems.map((item) => {
-                  const isSelected = selectedIds.has(item.id);
-                  const badge = STATUS_BADGE[item.masteryStatus];
-                  const due = formatNextReview(item.nextReviewAt);
-
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`transition hover:bg-slate-800/40 ${
-                        isSelected ? 'bg-indigo-500/10' : ''
-                      }`}
+                  ) : (
+                    <div
+                      className={`w-20 h-20 rounded-2xl bg-gradient-to-br ${getAvatarGradient(item.word)} flex items-center justify-center text-xl font-black font-display uppercase text-white shrink-0 shadow-sm`}
                     >
-                      <td className="py-3 pl-4 pr-2 align-middle">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleRow(item.id)}
-                          aria-label={`Select ${item.word}`}
-                          className="rounded border-slate-600 bg-slate-900 accent-indigo-500"
-                        />
-                      </td>
+                      {item.word.slice(0, 2)}
+                    </div>
+                  )}
 
-                      <td className="py-3 px-2 align-middle">
-                        {item.imageDataUrl ? (
-                          <img
-                            src={item.imageDataUrl}
-                            alt={item.word}
-                            className="w-12 h-12 rounded-lg object-cover border border-slate-700 bg-slate-950"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-lg bg-slate-800/80 border border-slate-700 flex items-center justify-center text-[10px] font-semibold uppercase text-slate-400">
-                            {item.word.slice(0, 2)}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3 align-middle">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-white">{item.word}</span>
-                          <button
-                            type="button"
-                            onClick={() => speakEnglish(item.word)}
-                            className="p-1 rounded-md text-indigo-400 hover:bg-indigo-500/20 transition"
-                            title={`Pronounce "${item.word}"`}
-                            aria-label={`Pronounce ${item.word}`}
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
-                          {item.phoneticIpa && <span>{item.phoneticIpa}</span>}
-                          {item.timesSeen > 1 && (
-                            <span className="text-[11px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">
-                              seen {item.timesSeen}x
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3 align-middle">
-                        <span className="font-medium text-indigo-200">
-                          {item.spanish || <span className="text-slate-500 italic">—</span>}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3 align-middle hidden lg:table-cell max-w-xs">
-                        <p className="text-xs text-slate-300 line-clamp-1">{item.definition}</p>
-                        {item.exampleSentence && (
-                          <p className="text-xs text-slate-500 italic line-clamp-1 mt-0.5">
-                            "{item.exampleSentence}"
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-xl font-black font-display text-slate-900 dark:text-white leading-tight truncate">
+                          {item.word}
+                        </h3>
+                        {item.phoneticIpa && (
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {item.phoneticIpa}
                           </p>
                         )}
-                      </td>
+                      </div>
 
-                      <td className="py-3 px-3 align-middle hidden sm:table-cell">
-                        <span className="inline-block text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 whitespace-nowrap">
-                          {item.category}
-                        </span>
-                      </td>
+                      <button
+                        type="button"
+                        onClick={() => toggleRow(item.id)}
+                        aria-label={isSelected ? `Deseleccionar ${item.word}` : `Seleccionar ${item.word}`}
+                        className={`w-11 h-11 rounded-2xl border-2 flex items-center justify-center shrink-0 transition active:scale-95 ${
+                          isSelected
+                            ? 'bg-blue-600 border-blue-700 text-white'
+                            : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-transparent hover:border-blue-400'
+                        }`}
+                      >
+                        <Check className="w-5 h-5 stroke-[3]" />
+                      </button>
+                    </div>
 
-                      <td className="py-3 px-3 align-middle">
-                        <span
-                          className={`inline-block text-xs font-medium px-2.5 py-0.5 rounded-full border ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <p
-                          className={`text-[11px] mt-1 ${
-                            due.isDue ? 'text-amber-400 font-medium' : 'text-slate-500'
-                          }`}
-                        >
-                          {due.text}
-                        </p>
-                      </td>
+                    <p className="text-base font-bold text-blue-700 dark:text-blue-300 mt-1 truncate">
+                      {item.spanish || <span className="text-slate-400 italic font-normal">Sin traducción</span>}
+                    </p>
 
-                      <td className="py-3 pl-2 pr-4 align-middle text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setEditingItem(item)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
-                          title="Edit word"
-                          aria-label={`Edit ${item.word}`}
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSingle(item.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition ml-1"
-                          title="Delete word"
-                          aria-label={`Delete ${item.word}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                      <span
+                        className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${badge.className}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          due.isDue
+                            ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {due.text}
+                      </span>
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">
+                        {getCategoryLabelEs(item.category)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Example or Definition */}
+                {(item.exampleSentence || item.definition) && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#0B1220]/70 rounded-2xl px-3.5 py-2.5 line-clamp-2 italic">
+                    {item.exampleSentence
+                      ? `“${item.exampleSentence}”`
+                      : item.definition}
+                  </p>
+                )}
+
+                {/* Bottom Thumb-Friendly Action Row (>= 48px buttons) */}
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => speakEnglish(item.word)}
+                    className="flex-1 min-h-12 px-3.5 rounded-2xl bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 border-2 border-blue-200 dark:border-blue-500/35 text-blue-700 dark:text-blue-300 font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition active:scale-95"
+                    aria-label={`Pronunciar ${item.word}`}
+                  >
+                    <Volume2 className="w-5 h-5" />
+                    Escuchar
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingItem(item)}
+                    className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-[#0B1220] hover:bg-slate-200 dark:hover:bg-slate-800 border-2 border-slate-200 dark:border-[#22314D] text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition active:scale-95"
+                    title="Editar palabra"
+                    aria-label={`Editar ${item.word}`}
+                  >
+                    <Pencil className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSingle(item)}
+                    className="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 border-2 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 inline-flex items-center justify-center transition active:scale-95"
+                    title="Eliminar palabra"
+                    aria-label={`Eliminar ${item.word}`}
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        /* COMPACT LIST VIEW (Ergonomic 48px Controls) */
+        <div className="rounded-3xl bg-white dark:bg-[#131D31] border-2 border-slate-200 dark:border-[#22314D] overflow-hidden shadow-sm divide-y-2 divide-slate-100 dark:divide-[#1E2C47]">
+          {filteredItems.map((item) => {
+            const isSelected = selectedIds.has(item.id);
+            const badge = STATUS_BADGE[item.masteryStatus];
+            const due = formatNextReview(item.nextReviewAt);
+
+            return (
+              <div
+                key={item.id}
+                className={`p-3.5 sm:px-4 flex items-center gap-3 transition ${
+                  isSelected ? 'bg-blue-50/70 dark:bg-blue-500/10' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleRow(item.id)}
+                  aria-label={isSelected ? `Deseleccionar ${item.word}` : `Seleccionar ${item.word}`}
+                  className={`w-11 h-11 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                    isSelected
+                      ? 'bg-blue-600 border-blue-700 text-white'
+                      : 'bg-slate-50 dark:bg-[#0B1220] border-slate-200 dark:border-[#22314D] text-transparent hover:border-blue-400'
+                  }`}
+                >
+                  <Check className="w-5 h-5 stroke-[3]" />
+                </button>
+
+                {item.imageDataUrl ? (
+                  <img
+                    src={item.imageDataUrl}
+                    alt={item.word}
+                    className="w-13 h-13 rounded-2xl object-cover border-2 border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                ) : (
+                  <div
+                    className={`w-13 h-13 rounded-2xl bg-gradient-to-br ${getAvatarGradient(item.word)} flex items-center justify-center text-sm font-black font-display uppercase text-white shrink-0`}
+                  >
+                    {item.word.slice(0, 2)}
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-black font-display text-base text-slate-900 dark:text-white truncate">
+                      {item.word}
+                    </span>
+                    <span
+                      className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border ${badge.className}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm mt-0.5 flex-wrap">
+                    <span className="font-semibold text-blue-700 dark:text-blue-300 truncate">
+                      {item.spanish || '—'}
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${
+                        due.isDue
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      · {due.text}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Big 48x48 Action Buttons */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => speakEnglish(item.word)}
+                    className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/25 inline-flex items-center justify-center transition active:scale-95"
+                    aria-label={`Pronunciar ${item.word}`}
+                  >
+                    <Volume2 className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingItem(item)}
+                    className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-[#0B1220] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 inline-flex items-center justify-center transition active:scale-95"
+                    aria-label={`Editar ${item.word}`}
+                  >
+                    <Pencil className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSingle(item)}
+                    className="hidden sm:inline-flex w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 items-center justify-center transition active:scale-95"
+                    aria-label={`Eliminar ${item.word}`}
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
